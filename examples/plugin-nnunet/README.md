@@ -16,7 +16,7 @@ RT-Gaia is research software. It is not a medical device, has not been cleared o
 
 Source: the TotalSegmentator README, section [Subtasks](https://github.com/wasserth/TotalSegmentator#subtasks). Licenses can change; check upstream before you deploy, and obtain a license before switching `RTGAIA_TOTALSEG_TASK` to a task that needs one.
 
-The plugin lists its components in the manifest's `soup`, which RT-Gaia shows to administrators. For the `totalseg` engine, that list currently declares the `total` task weights as `CC-BY-NC-SA-4.0`, which is more restrictive than the upstream statement above, so the admin **Plugins** tab shows a research-use-only notice for this plugin. Keep the `soup` entries in [`engine.py`](engine.py) accurate for the task and weights you deploy; for the `nnunet` engine, set `RTGAIA_NNUNET_WEIGHTS_NAME`, `RTGAIA_NNUNET_WEIGHTS_VERSION`, and `RTGAIA_NNUNET_WEIGHTS_LICENSE` (the license defaults to `unknown`).
+The plugin lists its components in the manifest's `soup`, which RT-Gaia shows to administrators. For the `totalseg` engine, the weights entry follows `RTGAIA_TOTALSEG_TASK`: `Apache-2.0` for the default `total` task, and for any other task a license reference that says to check upstream and that the task may be non-commercial only, so the admin **Plugins** tab shows a non-commercial notice for it. Keep the `soup` entries in [`engine.py`](engine.py) accurate for the task and weights you deploy; for the `nnunet` engine, set `RTGAIA_NNUNET_WEIGHTS_NAME`, `RTGAIA_NNUNET_WEIGHTS_VERSION`, and `RTGAIA_NNUNET_WEIGHTS_LICENSE` (the license defaults to `unknown`).
 
 ## Modes and engines
 

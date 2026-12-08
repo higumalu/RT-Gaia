@@ -15,9 +15,13 @@ import { windowTargetId } from '../../panels/dataModel';
 import type { ViewerPanelProps } from '../../panels/types';
 import { ROI_MODULE_ID } from './mode';
 import { statusLabel } from '../review/model';
-import { defaultParams, hexRgb, missingRequired, nextColor, rgbHex, tg263Adoptable, tg263Text } from './model';
+import { defaultParams, hexRgb, IMPLANT_MATERIALS, implantLabel, missingRequired, nextColor, rgbHex, tg263Adoptable, tg263Text } from './model';
 import { OpForm } from './OpForm';
+import { SupportDeviceSection } from './SupportDeviceSection';
 import { joinList, msg, t } from '../../../core/i18n';
+import type { DensityOverride, DensityOverrideInput, DensityProperty } from '../../../core/transport/client';
+import { confirmDialog } from '../../components/confirmDialog';
+import { trashDays } from '../../retention/policy';
 
 const DRAW_TOOLS = [
   { id: 'brush', label: msg('筆刷') },
@@ -234,8 +238,17 @@ export function RoiPanel({ api }: ViewerPanelProps): React.JSX.Element {
           />
           <span className="muted">{volumeText} · {statusLabel(active.status)}</span>
           <button type="button" className="mini" title={t('複製成新結構')} onClick={() => run(t('複製'), async () => { const out = await api.commands.duplicateStructure(active.structureId); api.commands.setActiveStructure(out.structureId); })}>{t('複製')}</button>
-          <button type="button" className="mini danger" title={t('刪除（不可復原）')} onClick={() => { if (window.confirm(t('刪除「{p0}」？不可復原。', { p0: active.name ?? active.structureId }))) run(t('刪除'), () => api.commands.deleteStructure(active.structureId)); }}>{t('刪除')}</button>
+          <button type="button" className="mini danger" title={t('刪除（先放進暫存區）')} onClick={() => { void confirmDialog(t('刪除「{p0}」？會先放進暫存區，{days} 天內可以救回。', { p0: active.name ?? active.structureId, days: trashDays() }), { okLabel: t('刪除'), danger: true }).then((ok) => { if (ok) run(t('刪除'), () => api.commands.deleteStructure(active.structureId)); }); }}>{t('刪除')}</button>
         </div>
+      )}
+      {active !== null && (
+        <DensityOverrideRow
+          key={active.structureId}
+          current={active.densityOverride ?? null}
+          readOnly={readOnlyReason(active)}
+          busy={busy !== null}
+          onApply={(value) => run(value ? t('設定密度覆寫') : t('清除密度覆寫'), () => api.commands.updateStructureMeta(active.structureId, { densityOverride: value }))}
+        />
       )}
 
       {active !== null && phaseGroup !== null && activeLayer?.frames && phaseFrame !== null && (
@@ -354,6 +367,8 @@ export function RoiPanel({ api }: ViewerPanelProps): React.JSX.Element {
         )}
       </div>
 
+      <SupportDeviceSection api={api} />
+
       <div className="slab-row">
         <button type="button" className="reset" disabled={!api.state.canUndo} onClick={api.commands.undo}>{t('復原')}</button>
         <button type="button" className="reset" disabled={!api.state.canRedo} onClick={api.commands.redo}>{t('重做')}</button>
@@ -363,3 +378,57 @@ export function RoiPanel({ api }: ViewerPanelProps): React.JSX.Element {
     </div>
   );
 }
+
+const DENSITY_KINDS: readonly { readonly id: DensityProperty; readonly label: string }[] = [
+  { id: 'REL_ELEC_DENSITY', label: msg('相對電子密度') },
+  { id: 'MASS_DENSITY', label: msg('質量密度（g/cm³）') },
+  { id: 'REL_MASS_DENSITY', label: msg('相對水的質量密度') },
+  { id: 'MATERIAL', label: msg('材料（植入物，g/cm³）') },
+];
+
+/** 密度覆寫：TPS 在 RTSTRUCT 指定的（床板、假牙、bolus）或在這裡設的；劑量計算與逆向計畫把結構裡的材質換成這個密度。 */
+function DensityOverrideRow({ current, readOnly, busy, onApply }: {
+  readonly current: DensityOverride | null;
+  readonly readOnly: string | null;
+  readonly busy: boolean;
+  readonly onApply: (value: DensityOverrideInput | null) => void;
+}): React.JSX.Element {
+  const [kind, setKind] = useState<DensityProperty>(current?.property ?? 'REL_ELEC_DENSITY');
+  const [text, setText] = useState(current ? String(current.value) : '');
+  const [material, setMaterial] = useState(current?.material ?? IMPLANT_MATERIALS[0]!.key);
+  const value = Number(text);
+  const valid = text.trim() !== '' && Number.isFinite(value) && value > 0;
+  const pickKind = (k: DensityProperty): void => {
+    setKind(k);
+    // 材料：密度先帶入材料表的值（可以改）
+    if (k === 'MATERIAL' && text.trim() === '') setText(String(IMPLANT_MATERIALS.find((m) => m.key === material)?.density ?? ''));
+  };
+  const pickMaterial = (key: string): void => {
+    setMaterial(key);
+    setText(String(IMPLANT_MATERIALS.find((m) => m.key === key)?.density ?? ''));
+  };
+  return (
+    <div className="slab-row roi-density" title={readOnly ?? t('劑量計算與逆向計畫把結構裡的材質換成這個密度')}>
+      <span className="muted">{t('密度覆寫')}</span>
+      <select value={kind} disabled={readOnly !== null} onChange={(e) => pickKind(e.target.value as DensityProperty)}>
+        {DENSITY_KINDS.map((k) => (
+          <option key={k.id} value={k.id}>{t(k.label)}</option>
+        ))}
+      </select>
+      {kind === 'MATERIAL' && (
+        <select value={material} disabled={readOnly !== null} onChange={(e) => pickMaterial(e.target.value)} aria-label={t('材料')} data-field="roi-material" title={t('組成照材料表（植入物、裝置）；OpenTOPAS 引擎不支援材料覆寫')}>
+          {IMPLANT_MATERIALS.map((m) => (
+            <option key={m.key} value={m.key}>{t(m.label)}</option>
+          ))}
+        </select>
+      )}
+      <input className="roi-density-value" type="number" min={0} step={0.01} value={text} placeholder={t('無')} disabled={readOnly !== null} onChange={(e) => setText(e.target.value)} />
+      <button type="button" className="mini" disabled={readOnly !== null || busy || !valid} onClick={() => onApply(kind === 'MATERIAL' ? { property: kind, value, material } : { property: kind, value })}>{t('套用')}</button>
+      {current && (
+        <button type="button" className="mini" disabled={readOnly !== null || busy} onClick={() => { setText(''); onApply(null); }}>{t('清除')}</button>
+      )}
+      {current && <span className="muted small">{current.property === 'MATERIAL' ? `${implantLabel(current.material)} · ` : ''}{current.source === 'rtstruct' ? t('來自 RTSTRUCT（TPS 指定）') : current.source === 'device' ? t('從裝置模型庫放進來的') : t('在這裡設定的')}</span>}
+    </div>
+  );
+}
+

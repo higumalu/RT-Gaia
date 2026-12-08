@@ -11,6 +11,7 @@
  * 那正是界線 1 要避免的東西（與 React × vtk.js 的阻抗問題同源）。
  */
 
+import { airDoseFollow, airDoseLayerId } from '../raster/airDoseModule';
 import { DEFAULT_BRUSH, type BrushSpec, type VoxelPatch } from '../edit/brush';
 import { BRUSH_PREVIEW_TOOL_IDS, brushCursorPx } from '../tools/brushCursor';
 import { StrokeAccumulator } from '../edit/stroke';
@@ -893,6 +894,9 @@ export class ViewerHost {
     this.scene.setLayers(this.layers);
     for (const [id, binding] of this.bindings) binding.renderer?.setLayers(this.layersFor(id));
     this.followPinnedTarget();
+    // 換了圖層就要重畫：推來的 `layer.remove`（別人或 Agent 復原刪掉結構）不會再有體素進來觸發重畫，
+    // 以前輪廓留在畫面上，要等人捲動才消失。合併到下一幀，呼叫端自己再叫 render 也只畫一次
+    this.render(this.scene.currentQuality());
   }
 
   /**
@@ -1428,6 +1432,7 @@ export class ViewerHost {
 
   setVisible(layerId: string, visible: boolean): void {
     this.scene.setVisible(layerId, visible);
+    this.syncAirDose(layerId);
     this.setLayers(this.scene.orderedLayers()); // 內含 followPinnedTarget（作用中的那張可能換了）
     this.enforceFullResBudget();
     this.render('final');
@@ -1436,6 +1441,7 @@ export class ViewerHost {
 
   setGroupVisible(groupId: string, visible: boolean): void {
     this.scene.setGroupVisible(groupId, visible);
+    for (const l of this.scene.orderedLayers()) this.syncAirDose(l.layerId);
     this.setLayers(this.scene.orderedLayers());
     this.enforceFullResBudget();
     this.render('final');
@@ -1461,6 +1467,7 @@ export class ViewerHost {
 
   setOpacity(layerId: string, opacity: number): void {
     this.scene.setOpacity(layerId, opacity);
+    this.syncAirDose(layerId);
     this.setLayers(this.scene.orderedLayers());
     this.render('final');
     this.onStateChange();
@@ -1487,10 +1494,26 @@ export class ViewerHost {
     if (patch.colormap !== undefined) layer.colormap = patch.colormap;
     if (patch.blendMode !== undefined) layer.blendMode = patch.blendMode;
     if (patch.params !== undefined) layer.params = { ...(layer.params ?? {}), ...patch.params };
+    this.syncAirDose(layerId);
     this.setLayers(this.scene.orderedLayers());
     this.render('final');
     this.onStateChange();
     return true;
+  }
+
+  /**
+   * 劑量的「空氣裡的劑量」（`params.air_ref` 指到的 `kind:'air'` layer，只顯示）跟著主劑量：看得到 ＝ 主劑量看得到
+   * 而且勾了 `show_air`；透明度與顯示參數（色階、範圍、閾值）照主劑量，兩層拼起來才是同一張圖。不畫等劑量線。
+   */
+  private syncAirDose(layerId: string): void {
+    const parent = this.scene.layer(layerId);
+    const airId = parent === null ? null : airDoseLayerId(parent);
+    const air = airId === null ? null : this.scene.layer(airId);
+    if (parent === null || air === null) return;
+    const want = airDoseFollow(parent);
+    if (air.visible !== want.visible) this.scene.setVisible(air.layerId, want.visible);
+    if (air.opacity !== want.opacity) this.scene.setOpacity(air.layerId, want.opacity);
+    air.params = want.params;
   }
 
   /** 右鍵 WW/WL 與閾值筆刷的目標影像。null = 回到「最底下的可見影像」。 */
@@ -2519,6 +2542,35 @@ export class ViewerHost {
   }
 
   /**
+   * 給指令（agent、腳本）用的工具情境：跟工具拿到的同一份（座標轉換、applyPatch／endStroke、讀 mask）。
+   * 沒有這一格或是 3D 格 → null。
+   */
+  commandToolContext(viewportId: string): ToolContext | null {
+    const binding = this.bindings.get(viewportId);
+    if (binding === undefined || binding.renderer === null) return null;
+    return this.toolContext(viewportId);
+  }
+
+  /**
+   * 一格畫面的截圖（backing store 像素）：影像＋輪廓／填色，`overlays` 再加面板 painter 那一層。
+   * agent 看的圖就是使用者看到的那一格。沒有這一格 → null。
+   */
+  captureViewport(viewportId: string, opts: { overlays?: boolean } = {}): HTMLCanvasElement | null {
+    const renderer = this.bindings.get(viewportId)?.renderer;
+    if (renderer === undefined || renderer === null || typeof document === 'undefined') return null;
+    renderer.flushOutlines();
+    const layers = renderer.layerCanvases();
+    const base = layers[0]!;
+    const out = document.createElement('canvas');
+    out.width = base.width;
+    out.height = base.height;
+    const ctx = out.getContext('2d');
+    if (ctx === null) return null;
+    for (const layer of opts.overlays ? layers : layers.slice(0, 2)) ctx.drawImage(layer, 0, 0);
+    return out;
+  }
+
+  /**
    * 建 `ToolContext` —— 工具需要的四樣東西全部在這裡兌現。
    *
    * | 要求 | 兌現 |
@@ -2567,6 +2619,17 @@ export class ViewerHost {
         return layer !== undefined && this.scene.isEditable(layer.layerId);
       },
       activeStructureId: () => this.activeStructureId,
+      maskRevision: (structureId, frameIndex) => this.volumes.mask(structureId, frameIndex)?.revision ?? null,
+      readMask: (structureId, frameIndex) => {
+        const entry = this.volumes.mask(structureId, frameIndex);
+        if (entry === undefined) return null;
+        return {
+          offsetIjk: [entry.offsetIjk[0], entry.offsetIjk[1], entry.offsetIjk[2]],
+          sizeIjk: [entry.sizeIjk[0], entry.sizeIjk[1], entry.sizeIjk[2]],
+          voxels: new Uint8Array(entry.voxels),
+          revision: entry.revision,
+        };
+      },
       // 這一格鎖定了相位 → 筆刷、新結構寫進那一幀
       frameOf: (layer) => this.volumes.frameOf(layer, this.frameOverrideFor(viewportId)),
       notify: (message) => this.onNotice({ kind: 'tool', message }),

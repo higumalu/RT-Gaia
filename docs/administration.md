@@ -26,11 +26,13 @@ Related documents: [User guide](user-guide.md) · [Architecture](architecture.md
 10. [Backup and restore](#backup-and-restore)
 11. [Upgrading](#upgrading)
 12. [Plugins](#plugins)
-13. [Resource limits](#resource-limits)
-14. [Network and security](#network-and-security)
-15. [Patient data](#patient-data)
-16. [Monitoring](#monitoring)
-17. [Troubleshooting](#troubleshooting)
+13. [Agents](#agents)
+14. [CT calibration curves](#ct-calibration-curves)
+15. [Resource limits](#resource-limits)
+16. [Network and security](#network-and-security)
+17. [Patient data](#patient-data)
+18. [Monitoring](#monitoring)
+19. [Troubleshooting](#troubleshooting)
 
 ## Components
 
@@ -366,8 +368,10 @@ Before you build the plugin image:
 - Change the bearer token: set `RTGAIA_PLUGIN_NNUNET_TOKEN` in `deploy/.env` (default
   `change-me`).
 - The service reserves one NVIDIA GPU, which requires the NVIDIA Container Toolkit.
-- The default engine uses TotalSegmentator weights, which are licensed CC BY-NC-SA 4.0
-  (non-commercial). Check that this license fits your use.
+- The default engine runs the TotalSegmentator `total` task, whose weights the TotalSegmentator
+  project lists as openly available for any usage (Apache-2.0). Many other tasks need a license
+  from its authors (free for non-commercial use); check upstream before you set
+  `RTGAIA_TOTALSEG_TASK` to another task. The plugin's `soup` states the license of the task it runs.
 - The plugin calls back to `RTGAIA_PUBLIC_URL`. That address must be reachable from inside the
   plugin container; `http://localhost` is not.
 
@@ -480,6 +484,7 @@ The **Read by** column shows which processes use a variable: API (`rtgaia-server
 | `RTGAIA_PLUGIN_ARTIFACT_MAX_BYTES` | 2 GiB | API | Largest single file downloaded from a plugin. |
 | `RTGAIA_RENDER_PIXEL_BUDGET` | `64000000` | API | Largest output of a reslice (width × height) or 3D render (width × height × layers). |
 | `RTGAIA_CPU_WORKERS` | smaller of 4 and the CPU count | API | CPU-bound requests (reslicing, 3D rendering, DVH and dose computations) that run at the same time; others wait. |
+| `RTGAIA_REGISTRATION_THREADS` | the CPU count, at most 16 | worker | Threads for image registration when it runs on the CPU (no GPU). More than 16 is usually slower, because memory bandwidth is the limit. |
 
 Invalid or non-positive limit values fall back to the defaults.
 
@@ -569,7 +574,7 @@ Roles are ordered; each role includes the permissions of the roles before it.
 
 | Role (UI label) | Can |
 |---|---|
-| `viewer` (**Viewer**) | Read the library, cases, structures, doses and plans that they are allowed to see; open cases; 3D rendering; DVH and DVH export; temporary dose computations, which are private to the user. |
+| `viewer` (**Viewer**) | Read the library, cases, structures, doses and plans that they are allowed to see; open cases; 3D rendering; DVH and DVH export; temporary dose computations, which are private to the user. Viewers do not see the audit log, and see only their own jobs and downloads. |
 | `contourer` (**Contourer**) | Everything a viewer can, plus: create and edit structures in their own working structure sets, measurements, registrations, imports (upload, server directory, DICOM retrieval), RTSTRUCT export, saving dose results as RT Dose, querying, retrieving from and sending to DICOM nodes, running plugins whose minimum role allows it. |
 | `approver` (**Approver**) | Everything a contourer can, plus approve, reject and reopen structures. RT-Gaia does not enforce a four-eyes rule: an approver can approve structures they edited. |
 | `admin` (**Admin**) | Everything, plus: accounts, **Service settings**, DICOM node configuration, plugin registration, **Archive**, integrity check, removing data from the library and restoring or purging removed library data, and editing other users' working structure sets. |
@@ -638,15 +643,15 @@ response; locked and disabled accounts are reported as such.
 
 RT-Gaia records one audit event for every successful request that changes data under `/api/v1/`,
 plus events from background tasks (trash purge, capacity warnings, integrity problems) and from
-plugins. Each event has the time, the user, the action (HTTP method and route), the status, the
+plugins, and sign-ins: `auth.login`, `auth.login_failed` (the user name that was typed and the reason,
+such as a wrong password, a locked or a disabled account; never the password) and `auth.logout`. Each event has the time, the user, the action (HTTP method and route), the status, the
 object type and ID, the case, the client address and details (route parameters and, for some
 actions, extra information such as DVH export options).
 
 Not recorded:
 
 - read-only requests, such as viewing images or downloading library data as a zip archive;
-- requests that fail;
-- sign-in and sign-out (the **Users** page shows each account's last sign-in);
+- requests that fail (except failed sign-ins);
 - DICOM associations that the receiver accepts or rejects (received data appears as import jobs;
   rejected associations are counted in **Receiver status**).
 
@@ -655,7 +660,8 @@ owners can still change the schema, so protect the database credentials.
 
 If the audit event cannot be written, RT-Gaia stores it in a retry table and writes it later (every
 5 seconds by default). If both writes fail, the request returns `503 AUDIT_UNAVAILABLE`: the change
-has been made but could not be audited; notify an administrator.
+has been made but could not be audited; notify an administrator. A sign-in that cannot be audited is
+refused with the same code; failed sign-ins and sign-outs are not held back by the audit log.
 
 Administrators view events on the **Audit** page, newest first, filtered by user name and case
 ID. The page also shows whether audit events are waiting to be written. Other records complement
@@ -1004,6 +1010,455 @@ Private network addresses are allowed when the origin is approved. Downloads sto
 Unsaved plugin results live in the API's memory. They are deleted 30 minutes after the user's last
 connection to the case closes, and when the API restarts.
 
+## Agents
+
+Agents are language models that work in RT-Gaia through commands (see [Agents](agent.md)). Set them up under **Admin → Agent**:
+
+- **Model connections** (for Copilot and Chat in the viewer; external agents bring their own model): OpenAI-compatible `/chat/completions` endpoints (a local llama.cpp server, vLLM or Ollama, or a cloud provider). Keys stay on the server. Mark a connection **Local** only when data sent to it does not leave your network; the viewer shows this to users.
+- **Functions agents may use**: per function group, allow, ask a person each time, or deny. Reading is always allowed. The server enforces this for every request an agent makes.
+- **Dangerous operations** (review and sign-off, deleting, export and sending to DICOM nodes, system settings) are off by default; when on, a person must still allow each use in the panel. Accounts, passwords and the agents' own settings and keys are never available to agents.
+- **Budget**: steps per ROI (for external agents, nnInteractive prompts per structure), ROIs, model calls and minutes per run, output tokens per call, the reasoning length that counts as runaway, and how many minutes a run may go without news before it is stopped.
+
+Every write an agent makes is in the audit log with `via: agent:<name>` and the run id. Users create keys for external agents in the account menu (**Agent keys**); administrators can list and revoke all keys through `GET /api/v1/agent/tokens?all=true` and `DELETE /api/v1/agent/tokens/{id}`.
+
+Autopilot is done by external agents over MCP: they start a run with their key, and the server draws the pictures they look at and runs nnInteractive for them, so the server needs the nnInteractive plugin registered but no browser. Each run holds one nnInteractive session while it is active; size the plugin's session limit (`RTGAIA_NNI_SESSIONS`) for the number of runs and people contouring at the same time.
+
+## CT calibration curves
+
+**CT calibration** (an administrator page, next to **Plugins**) holds the curves that convert CT numbers (HU) to mass density and
+material (elemental composition) for dose calculation. Viewing the list is open to every role; creating,
+editing, activating, retiring and deleting curves require the administrator role and are recorded in the audit log.
+
+- **Built-in curve.** Schneider W, Bortfeld T, Schlegel W, *Phys Med Biol* 2000;45:459–478: seven density
+  segments and 25 material bins (air, lung, adipose and soft tissue, connective tissue, bone mixtures,
+  titanium), with values taken from OpenTOPAS (`examples/Patient/HUtoMaterialSchneider.txt`, MIT). The
+  density correction factors in that file, which were tuned to a particular planning system, are not used.
+  It represents no particular scanner and is marked **Demo**; it is used whenever no active curve matches
+  and no default curve is active. It cannot be edited itself, but it can be copied (see below).
+- **Your curves.** Paste a phantom table, one `HU, density (g/cm³)` point per line with HU increasing; a
+  header line and `#` comments are ignored. Densities between points are interpolated linearly; values
+  outside the table are clamped to its ends and counted. Elemental compositions follow the 25 built-in
+  material bins by HU. **Preview** checks the table and draws the curve; **Save as draft** stores it.
+- **Copy to new draft.** Any curve, the built-in one included, can be the starting point of a new draft:
+  its points, match rule, source and note are filled in, and the new curve records which curve it was
+  copied from. The built-in curve becomes a 13-point table that gives the same density at every integer
+  HU (each jump between segments falls between two neighbouring integers). Tick **Demo** while the curve
+  is not a measurement of the scanner; results calculated with it carry a warning.
+- **Matching.** Each curve has a match rule of manufacturer, model and kVp (empty fields are not compared;
+  at least one is required), or is the **default curve**. For a CT series, RT-Gaia reads these from the
+  first image and picks the active curve with the most specific matching rule, the most recently activated
+  one on a tie. When nothing matches, the active default curve is used; without one, the built-in curve is
+  used. The reason is given either way. CBCT is matched the same way, with a note
+  that CBCT HU values are usually inaccurate.
+- **Lifecycle.** A draft can be **Edit**ed, deleted or **Activate**d. Activating retires any other active
+  curve with the same rule (a new default curve retires the previous default). An active curve cannot be
+  changed or deleted, only **Retire**d, so earlier results can still name the curve they used. To change
+  a curve, copy it to a new draft, edit it and activate it.
+
+- **Protons: equivalent SPR.** In a curve's details, **Calculate equivalent SPR** converts the curve into the
+  stopping-power ratio relative to water that the proton Monte Carlo actually uses (density × the mass stopping
+  power of the bin's composition ÷ that of water, at 100 MeV, every 10 HU), with how much it changes between 70
+  and 220 MeV. Paste the clinical planning system's HLUT (`HU, SPR` per line) to compare: the difference at each
+  HLUT point and, for lung, adipose, soft tissue and bone, the mean and maximum difference in percent. A difference
+  of a few percent is the same range difference in that tissue. The tissue compositions use mean excitation
+  energies from the ICRU 37 rule for condensed media, scaled so that water is 78 eV, as for photons and
+  electrons. The built-in density curve itself steps down by 3.9% at HU 101 (where its two fitted segments meet),
+  and the SPR steps down by 0.1–0.8% where the composition bin changes; clinical HLUTs are usually monotonic. The
+  first calculation builds the proton physics tables in the OpenTOPAS image (about a minute) and caches them under
+  `RTGAIA_DATA_DIR/proton-tables/`. The result also lists the SPR of each implant material at its library density,
+  to compare with the SPR your planning system assigns to implants.
+
+The curves are stored in the `app_setting` table under the key `ct_calibrations` and are included in
+database backups.
+
+### Dose calculation engine
+
+Dose recalculation runs as a background job. The worker writes a calculation package under
+`RTGAIA_DATA_DIR/dosecalc/<job>/` and runs the engine there, so the API and worker processes must share the data
+directory. The Monte Carlo engine is OpenTOPAS (Geant4), run in its official container image:
+
+- Install docker on the worker host and give the worker's user access to it.
+- Pull the image: `docker pull opentopas/opentopas:v4.3.0-geant4-11.4.2`.
+- Provide the Geant4 11.4 datasets (G4EMLOW 8.8 and the others listed in the OpenTOPAS quick-start guide, about
+  2 GB) in one directory and point `RTGAIA_G4DATA` at it.
+- The first calculation with a beam model runs an MU calibration (about one minute) and caches it under
+  `RTGAIA_DATA_DIR/dosecalc/calibration/`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `RTGAIA_TOPAS_IMAGE` | `opentopas/opentopas:v4.3.0-geant4-11.4.2` | OpenTOPAS container image. |
+| `RTGAIA_G4DATA` | `~/.geant4_pybind` | Directory with the Geant4 datasets, mounted read-only into the container. |
+| `RTGAIA_TOPAS_THREADS` | number of CPUs | Geant4 worker threads per calculation. |
+| `RTGAIA_DOSECALC_TEST_ENGINE` | unset | `1` also offers the pipeline test engine (not a dose calculation) for testing. |
+| `RTGAIA_GAMMA_THREADS` | half the CPUs, at most 16 | Threads for a gamma comparison (it runs in the API process). |
+
+Cancelling a job stops its containers (they carry the label `rtgaia.dosecalc=<job>`). Calculations run one at a
+time per worker.
+
+### GPU Monte Carlo engine
+
+The GPU engine (`gpu`) runs on an NVIDIA GPU through CuPy. It is optional and not part of the RT-Gaia images:
+
+- Install the extra on the worker host: `uv sync --all-packages --extra gpu` (CuPy with the CUDA runtime and NVRTC
+  from wheels; a system CUDA toolkit is not needed). The NVIDIA driver must support CUDA 13.
+- The engine builds its physics tables (cross sections and stopping powers of the CT calibration materials, water
+  and tungsten) once with Geant4 inside the OpenTOPAS image and caches them under `RTGAIA_DATA_DIR/dosecalc/gpumc/`;
+  docker, the image and `RTGAIA_G4DATA` must therefore be available as for the OpenTOPAS engine.
+- Its MU calibration is cached under `RTGAIA_DATA_DIR/dosecalc/calibration/` (`gpu-…` files) and takes a few seconds.
+- When the GPU engine is available it is listed first and offered by default; OpenTOPAS stays available as the
+  reference engine.
+
+### Brachytherapy engine
+
+The brachytherapy engine (`brachy`, research use) is offered only for brachytherapy plans. TG-43 needs nothing beyond
+the Python packages (with CuPy and a GPU it runs on the GPU). The research Monte Carlo needs the GPU extra as for the
+GPU engine, and docker, the OpenTOPAS image and `RTGAIA_G4DATA`: the first Monte Carlo calculation computes the photon
+cross sections of the CT materials and the source materials with Geant4 in the image (under a minute) and caches them
+with the source's air-kerma strength under `RTGAIA_DATA_DIR/dosecalc/brachy-mc/`.
+
+TG-43 source data are JSON files, one per source model (the format is described in
+`rtgaia_dosecalc/brachy/sources.py`: Λ, active length, g_L(r), F(r, θ), optionally φ_an(r), the DICOM model names to
+match and the data's reference and licence). RT-Gaia ships only its demo source. Put further sources, for example
+AAPM/ESTRO consensus data converted from the BRAPHYQS spreadsheets, in one of:
+
+| Variable | Default | Description |
+|---|---|---|
+| `RTGAIA_BRACHY_SOURCES` | unset | Directory with TG-43 source data files (searched first). |
+| (data directory) | `RTGAIA_DATA_DIR/brachy/sources/` | Directory with TG-43 source data files. |
+
+A local file with the same `id` as a built-in one replaces it; files with invalid tables are skipped.
+`GET /api/v1/dosecalc/brachy-sources` lists the sources the server found. Check the terms of each dataset before
+copying it to other sites: the consensus tables are published in journals and are not redistributed with RT-Gaia.
+`scripts/brachy-mc-tg43.py` recalculates the demo source's tables and compares the Monte Carlo with local consensus
+data.
+
+### BNCT transport engine
+
+The BNCT engine (`g4bnct`, research use) is a Geant4 application compiled and run in the same OpenTOPAS image as the
+OpenTOPAS engine, so it needs docker, the image and `RTGAIA_G4DATA` as above; the neutron data come from
+`G4NDL4.7.1` in that directory (JEFF-3.3 based, thermal scattering from JEFF-3.3 and ENDF/B-VIII.0). The first
+calculation compiles the application (about a minute) and caches it. BNCT jobs offer the engine as soon as it is
+ready; until then only the synthetic demo component maps are available.
+
+| Variable | Default | Description |
+|---|---|---|
+| `RTGAIA_G4BNCT_THREADS` | `8` | Geant4 worker threads per BNCT calculation (neutron histories are long; the default leaves CPUs for other work). |
+| `RTGAIA_BNCT_HISTORIES` | `2000000` | Source particles per BNCT calculation when the plan does not say. |
+| `RTGAIA_BNCT_CACHE` | `RTGAIA_DATA_DIR/dosecalc/bnct` | Compiled application and validation results (`~/.cache/rtgaia/bnct` without a data directory). |
+| `RTGAIA_G4BNCT_TSL` | (unset) | Thermal-scattering directory (a `ThermalScattering` replacement in Geant4 format) mounted read-only over the one in `G4NDL4.7.1` for BNCT calculations. Unset = the ENDF/B-VIII.0 set installed with `scripts/install-bnct-tsl.py` under `RTGAIA_DATA_DIR/bnct-tsl/` if present, otherwise the built-in data (hydrogen in water from JEFF-3.3, with a warning in the engine status); `builtin` forces the built-in data. The choice is recorded in each result's metadata. |
+| `RTGAIA_BNCT_MATCHED_TSL` | `.rtgaia/tools/geant4-tsl/ThermalScattering_XS_JEFF33_TSL_ENDFB80_HighPrecision` | ENDF/B-VIII.0 thermal-scattering data for Geant4, used only by the validation to compare Geant4 and OpenMC with the same evaluation. |
+
+Measured on 8 threads: 1 million histories take about 3 minutes in a 20 cm water box and about 7 minutes in a head phantom, so a head calculation with the default 2 million histories takes roughly 15 minutes.
+
+**Second engine for verification (optional).** `scripts/validate-bnct.py` compares Geant4 with OpenMC (MIT licence)
+and ENDF/B-VIII.0. OpenMC runs in its own container and is never used for patient calculations:
+
+- `docker pull openmc/openmc:v0.16.0` (`RTGAIA_OPENMC_IMAGE` to change it; the image includes NJOY).
+- Put OpenMC HDF5 files for H, B, C, N, O, Na, Mg, P, S, Cl, Ar, K and Ca (all natural isotopes, `neutron/` and
+  `photon/`, for example from the openmc-data-storage ENDF-B-VIII.0-NNDC set, about 150 MB) and the NNDC
+  ENDF/B-VIII.0 files `n-001_H_001.endf` and `tsl-HinH2O.endf` (`endf/`) in one directory and point
+  `RTGAIA_OPENMC_DATA` at it (default `.rtgaia/tools/openmc-data/endfb80-nndc` in the repository). The first run
+  makes the water S(α,β) table with NJOY and writes `cross_sections.xml` there.
+- Optional, recommended: the ENDF/B-VIII.0 thermal-scattering data in Geant4 format, so that the validation also
+  compares the two codes with the same hydrogen-in-water evaluation. Download
+  `https://geant4-data.web.cern.ch/datasets/Thermal/ThermalScattering_XS_JEFF33_TSL_ENDFB80_HighPrecision.1.0.tar.gz`
+  (5.4 GB) and extract only the water files, for example
+  `tar xzf <file> -C .rtgaia/tools/geant4-tsl --wildcards '*h_water*'` (about 220 MB), or point
+  `RTGAIA_BNCT_MATCHED_TSL` at the extracted `ThermalScattering_XS_JEFF33_TSL_ENDFB80_HighPrecision` directory.
+- Run `uv run python scripts/validate-bnct.py --out <directory>` (add `--no-openmc` without OpenMC); it writes
+  `summary.json` and `report.md`. With one million histories per case it takes about 20 minutes on 8 threads
+  (about 30 minutes with the matched run).
+
+**Why Geant4 and OpenMC differ by 2–3 % for thermal neutrons.** The difference comes from the nuclear data, not
+from either code: the thermal scattering law of hydrogen in water in G4NDL 4.7.1 is the JEFF-3.3 evaluation, whose
+scattering cross section at 0.0253 eV is 5.5 % above ENDF/B-VIII.0 (54.5 b against 51.7 b per hydrogen atom). With
+the ENDF/B-VIII.0 thermal data mounted in Geant4 the thermal fluence and boron and nitrogen doses of the two codes
+agree within 0.6 % (see the user guide for the numbers). Patient calculations use the ENDF/B-VIII.0 thermal
+scattering data: install it once with `uv run python scripts/install-bnct-tsl.py` (it downloads
+`ThermalScattering_XS_JEFF33_TSL_ENDFB80_HighPrecision` from the Geant4 data site and keeps only hydrogen in water,
+under `RTGAIA_DATA_DIR/bnct-tsl/`), or point `RTGAIA_G4BNCT_TSL` at an existing copy. Without it the engine falls back
+to the data shipped with Geant4 and says so in its status; the difference between the two (about 2–3 % in thermal
+fluence and boron dose near the beam axis) is a measure of the nuclear-data uncertainty of those components.
+
+### Inverse planning templates
+
+Department templates for inverse planning (goals in TG-263 names, target goals as a percentage of the
+prescription) are stored in the `planning_templates` application setting and managed through
+`POST/PATCH/DELETE /api/v1/planning/templates` (administrators only). Users apply them in the inverse planning
+panel; the built-in templates cannot be changed. Goal sets that users save are stored per case in the
+`planning_item` table (migration 0026).
+
+Knowledge-based models for inverse planning are built under Admin → **Knowledge-based models**: **Find cases in the
+library** lists every case where an RTDOSE, its RTPLAN, the RTSTRUCT and the images are linked (when the plan does not
+reference a structure set, the only structure set of the image is used); tick the past plans of one site, name the model
+and **Build model**. A `kbp` job opens each case like the data page does, samples the structures and dose on a 3 mm grid
+and stores, per organ (TG-263 name), its overlap volume histogram and DVH relative to the prescription in the
+`planning_kbp_models` application setting (`POST/DELETE /api/v1/planning/kbp/models`, administrators only). Only
+statistics and the dose series UIDs are stored, no images, contours or patient identity. Organs more than 2% outside the
+dose grid and cases without a target or prescription are skipped and listed.
+
+Inverse planning jobs (`planning`) run in the worker like dose calculation jobs and need the GPU engines: the CCCS
+kernels are generated with the GPU Monte Carlo on first use and cached under `RTGAIA_DATA_DIR/dosecalc/cccs`
+(about a minute). A job with two to four suggested plans takes one to five minutes on a high-end GPU.
+
+GPU memory grows with the calculation grid, the size of the region optimized and the number of directions. Peaks
+measured with one suggested plan (the dose calculation itself needs well under 1 GB):
+
+| Case | Peak GPU memory |
+|---|---|
+| Radiosurgery, 58 IMRT directions, 4 mm | 1.3 GB |
+| Radiosurgery, 12 non-coplanar VMAT arcs, 2.5 mm | 3.6 GB |
+| Abdomen (no body structure), 7 IMRT beams, 3 mm | 6.5 GB |
+| Lung, two full VMAT arcs, 3 mm | 7.2 GB |
+| Abdomen, two full VMAT arcs, 3 mm | 9.9 GB |
+
+These peaks include memory CuPy keeps for reuse; with less memory the jobs still run: all of them completed with
+CuPy limited to 7 GB (a card with 8 GB), with the same results. When the GPU is short of memory, dose matrices not in
+use are moved to host memory and brought back when needed, which slows the job down. One matrix must still fit: the
+abdominal VMAT case needs about 4 GB for its largest matrix and did not run with 5 GB. To check a card, run
+`uv run python scripts/check-gpu-memory.py <job package>/in --limit-gb <GB>` on a job package from the data
+directory (`RTGAIA_DATA_DIR/dosecalc/<job id>/in`).
+
+### Beam models
+
+**Admin → Beam models** lists the beam models used by the dose calculation; the model for a beam is chosen from
+its energy, fluence mode and MLC type. Only built-in demo models exist for now (read-only); measured beam data
+entered by users will be added later. Selecting a model shows:
+
+- the energy spectrum and its mean energy, the source (focal spot, angular distribution, head scatter) and the
+  emission range around the opening;
+- the collimators with their material, thickness and distance from the target: jaws that move with the control
+  points, fixed primary collimators, and MLCs with their leaf length (projected to the isocentre plane);
+- the MU calibration conditions and, once the model has been calibrated on this server, the histories per MU, the
+  depth of maximum dose and the simulated depth dose in the reference conditions;
+- the published sources of the parameters and the model's limitations.
+
+A model is identified by a hash of its parameters: changing a parameter, or the engine version, triggers a new MU
+calibration on the next calculation.
+
+Models fitted to beam data can carry more components (the demo models have only the DLG and the collimator
+density factor):
+
+- **Electron contamination**: a virtual electron source with a fraction of the emitted particles, an exponential
+  energy spectrum (mean energy, cut at the nominal energy) and a Gaussian source size that spreads the electrons
+  over the patient surface, so that small fields receive fewer of them on the axis. Only the GPU engine emits it;
+  OpenTOPAS simulates the physical head and air instead, and its results say so.
+- **Monitor chamber backscatter**: the monitor signal grows as the jaws close,
+  s = 1 + b_x (X_ref − X) + b_y (Y_ref − Y), so a monitor unit delivers fewer particles in small fields. It
+  applies to both engines; models without jaws do not use it.
+- **Collimator density factor**: an effective density ratio per collimator (interleaf leakage, tungsten alloy),
+  applied to the path length on the GPU and as a material of the same composition in OpenTOPAS. Solid tungsten
+  leaves transmit only 0.2–0.3 %, while measured MLC transmission is 1.0–1.5 %; the demo models carry factors
+  fitted to the measured TrueBeam means of Isono et al. 2020 (0.72–0.76).
+- **Radial fluence** of the primary source: a weight per radius at the isocentre plane (linear between nodes,
+  constant beyond the last one) that multiplies the angular distribution. It describes off-axis shapes that a
+  single Gaussian (FFF) or a uniform cone (flattened beams, whose profiles have "horns") cannot. Only the GPU
+  engine samples it; OpenTOPAS keeps the angular distribution, so large-field off-axis doses differ between the
+  engines and the model's limitations say so.
+- **Dosimetric leaf gap (DLG)** per MLC: every leaf pair opening is widened by the DLG (half on each side), the
+  usual approximation of transmission through rounded leaf ends; both engines apply it. It matters most for
+  VMAT and SRS, where most of the dose is delivered through narrow moving gaps: on a public SRS plan, the dose in
+  the high-dose region changed by about 7 % between no DLG and 1 mm. The demo models carry typical measured values
+  (TrueBeam Millennium 120: 1.16 mm at 6 MV, 0.99 mm at 6 MV FFF; HD120: 0.36 and 0.29 mm — means of sweeping-gap
+  measurements on 18 and 7 TrueBeam units in Isono et al. 2020, not the larger values that are often configured in
+  a TPS; Halcyon: 0.1 mm, Lim et al. 2019). A fit takes the DLG from DLG or leaf-end-effect measurements in
+  the beam data (the leaf-end effect is the negative sweeping-gap intercept); without them the DLG stays at the
+  prior and is listed as unconstrained. It is never adjusted to agree with a TPS dose.
+
+Two GPU-only options are available for research and are off in every built-in model, because the public data
+could not confirm them:
+
+- **Rounded leaf ends** (`leaf_end: rounded` on an MLC, with `leaf_end_radius_mm` and an optional
+  `leaf_end_offset_physical_mm`): the leaf tip is traced as an arc through 32 heights, positioned so that the
+  ray from the source tangent to the arc projects to the nominal leaf position; the DLG then follows from the
+  geometry instead of being a parameter. With the specification radii (8 cm Millennium 120, 16 cm HD120) it
+  predicts a larger DLG for the Millennium 120, as measured, but overestimates the HD120 DLG about threefold
+  (0.87 mm against 0.36 mm), so the vendor's leaf position calibration matters; with an offset that matches the
+  measured DLG it did not improve the 5 mm output factor over the DLG approximation.
+- **Off-axis spectral softening** (`offaxis_softening: {"method": "cu_equivalent" | "energy_scale", "k": …}`):
+  the primary spectrum at radius r is reweighted by the attenuation of k·r/100 mm of copper, or every photon
+  energy is scaled by 1 − k·r/100. Against the depth dependence of the FFF unflatness measured at 5, 10 and
+  20 cm (Al-Aseebee et al. 2026) neither form reproduced the measured trend within the statistical uncertainty.
+  Values of k for which the copper reweighting would be biased at the periphery are refused.
+
+On the GPU engine, head-scatter photons start from the Gaussian extra-focal source and are aimed at the field
+opening; the collimators then decide which of them get through, so small fields see less of the extended source.
+OpenTOPAS keeps its beam source, whose directions do not depend on the starting point. The GPU engine is the
+reference for the source model; OpenTOPAS remains the reference for particle transport.
+
+### Beam data
+
+**Admin → Beam data** holds the measured data that beam models are fitted to and validated against. Viewing is
+open to every role; creating, editing, locking and deleting datasets require the administrator role and are
+recorded in the audit log. Beam models are fitted only to these data, never to TPS doses.
+
+- **A dataset** is one beam quality of one machine (or one published source): manufacturer, model and name of
+  the machine; energy and fluence mode; and the **source** — measured, vendor representative data, published
+  literature or research synthetic — with its citation, licence and URL. Models fitted to data that are not
+  measurements are marked **Demo**.
+- **Measurements** in a dataset are depth doses (PDD, TPR or TMR; a few points are enough, for example PDD at
+  10 cm), lateral profiles, output factor tables, single values (depth of maximum dose, TPR20/10, %dd(10)x,
+  80–20% penumbra, FWHM, FFF unflatness and slope, MLC and jaw transmission, leaf-end offset, dosimetric leaf
+  gap, leaf-end radius and leaf height) and the absolute calibration in Gy/MU. Each carries its conditions
+  (field size, SSD or SAD, depth, axis, normalization, collimation, MLC layer, detector), the statistic (single,
+  mean or median, with the number of values) and optionally an uncertainty per point.
+- **Built-in datasets** reproduce tables from six open-access articles (CC BY): Beyer 2013 (three TrueBeams,
+  6 MV, 15 MV and 10 MV FFF), Akino 2020 (TrueBeam small-field output factors, four beams; mostly HD120 MLCs),
+  Tanaka 2020 (TrueBeam FFF profile parameters), Gao 2019 (Halcyon output factors, depth of maximum dose and
+  calibration), Lim 2019 (Halcyon MLC transmission, leaf-end effect and geometry) and Isono 2020 (measured DLG and
+  leaf transmission of TrueBeam Millennium 120 and HD120 MLCs at 6 MV and 6 MV FFF, with the leaf thickness and
+  tip radius) and Al-Aseebee 2026 (one TrueBeam 6 MV FFF at SSD 90 cm: PDD at 5, 10 and 20 cm, output factors
+  from 1 × 1 to 40 × 40 cm², unflatness and slope at three depths in both directions). Each measurement names the table, row and column it
+  comes from. They are summary values, not full curves, represent no particular machine and are read-only;
+  **Copy to new draft** starts an editable copy.
+- **Lifecycle.** A draft can be edited or deleted. **Lock** freezes it: a locked dataset cannot be edited or
+  deleted, so fitted models can always name the exact data they used. To change one, copy it.
+
+**Generic CSV.** Measurements are imported as text with one block per measurement. A block starts with
+`# kind:` (`depth_dose`, `profile`, `output_factor`, `scalar` or `absolute`), followed by `# key: value`
+conditions and then the data rows; other `#` lines and a header row are ignored:
+
+```
+# kind: depth_dose
+# quantity: pdd
+# field_mm: 100 x 100
+# ssd_mm: 1000
+# normalization: dmax
+# unit: percent
+# detector: IBA CC13
+# statistic: mean
+# n: 3
+depth_mm, value, uncertainty
+15, 100.0
+100, 66.4, 0.3
+
+# kind: output_factor
+# depth_mm: 100
+# ssd_mm: 900
+# reference_field_mm: 100
+# collimation: mlc
+20, 0.801
+100, 1.000
+280, 1.111
+
+# kind: scalar
+# quantity: mlc_transmission
+# layer: distal
+# depth_mm: 100
+0.0042
+```
+
+Full curves from a water tank are compared point by point: every PDD point (normalized at dmax) and every
+profile point (normalized at the central axis, both sides compared with the simulated, mirrored profile after
+detector averaging). Curve points use a combined tolerance of 1 percentage point and 1 mm times the local
+gradient, so steep regions (build-up, penumbra) are judged by position. In a fit, PDD points shallower than 3 cm
+constrain electron contamination together with the depth of maximum dose, profiles of fields up to 10 × 10 cm
+constrain the focal spot, the in-field part of all profiles constrains the radial fluence, and profiles of larger
+fields constrain head scatter.
+Profiles along x (crossline: jaw X, leaf travel) and y (inline: jaw Y, across the leaves) are both supported; a
+condition with y profiles is simulated on a finer grid across the leaves, which takes longer. Diagonal profiles
+are listed as not supported yet.
+
+The columns default to `depth_mm, value[, uncertainty]` for depth doses, `position_mm, value[, uncertainty]` for
+profiles and `field_mm, value[, uncertainty]` (square fields) for output factors; rectangular fields use
+`# columns: field_x_mm, field_y_mm, value`. Field sizes are written `width x height` in millimetres, or one number
+for a square. **Edit as CSV** turns the measurements of a draft back into this text.
+
+Datasets are stored in the `app_setting` table under the key `beam_data` and are included in database backups.
+
+**Checking a beam model against beam data.** On a server with the GPU engine, compare a beam model with a
+dataset from the command line:
+
+```
+uv run rtgaia-dosecalc check-model --model demo-6x --dataset pub-beyer2013-6x \
+    --data-dir "$RTGAIA_DATA_DIR/dosecalc" --output /tmp/check
+```
+
+Each measurement is simulated in a water tank under its own conditions (field size at the isocentre, SSD or
+isocentric depth, jaw- or MLC-defined field, closed MLC layer for transmission), with the same definitions as the
+measurement: depth of maximum from a fit over the peak; PDD normalized at that depth; TPR20,10 from PDD20/PDD10
+with the TRS-398 formula; output factors as ratios of central-axis doses; penumbra (80–20 %) and field width (50 %)
+after averaging the profile over the detector named in the measurement (CC13, PTW 31010, Farmer, diodes, diamond
+…; profiles from an unknown detector are not averaged and the result says so); FFF profiles renormalized so that
+the inflection point is 50 %. `report.json` lists every point with the measured value, the model value, both
+uncertainties, the difference and whether it is within tolerance (1 % for dose ratios and output factors, 1 mm
+for positions, 1 percentage point for PDD, 0.1 percentage point for transmission). Depth-dose points shallower than the detector's radius (a 0.13 cm³ chamber at 0 mm, for example)
+are listed but not compared, because the detector's own size dominates the reading there. Measurements the check
+cannot simulate yet (jaw transmission, diagonal profiles, TPR and TMR at an SAD other than 100 cm or deeper than 25 cm)
+are listed with the reason. TPR and TMR curves are simulated as they are measured: one isocentric setup per depth
+(SSD = SAD − depth, field size at that depth), divided by the setup at the normalization depth (the depth of the
+measured maximum for `dmax`, or `normalization_depth_mm`); they are not converted from PDDs, because that
+conversion assumes the scatter the check is meant to test. Each depth is a separate simulation, so a full TMR
+table takes longer than a PDD; the dosimetric
+leaf gap and the leaf-end effect are compared directly with the model's DLG. With the default statistics a dataset takes a few minutes on a high-end GPU; dual-layer MLC models are about
+three times slower.
+
+**Fitting from the administrator page.** **Admin → Beam models → + Fit a new model** runs the same fit as a
+background job on the server's GPU (tens of minutes): choose the prior model, mark built-in or locked beam
+datasets of the same energy and fluence mode as **Fit** or **Validation** (validation data are never used in
+the fit), optionally restrict the model to machine names (the RT Plan's TreatmentMachineName), and start. The
+fitted model appears as a **draft** with its fit report (each stage's parameters, the measurements it used, the
+cost before and after, and a *Weakly constrained* badge where other grid values fit equally well) and the
+point-by-point check against every dataset, in multiples of the tolerance. A draft can be used for a dose
+calculation only by naming it explicitly (`beam_model_id`), for trying it out. **Activate** makes dose
+calculations choose it automatically and retires an older active model with the same energy, fluence mode, MLC
+and machine names; an active model cannot be deleted, only **Retire**d. Fits only accept built-in or locked
+datasets, so a model always names fixed data. Fitting, activating, retiring and deleting require the
+administrator role and are recorded in the audit log; the models are stored in the `app_setting` table under the
+key `beam_models`.
+
+**Model sensitivity.** A fitted model keeps, for every weakly constrained stage of the last round, up to two of
+the equally good grid points (`fit.alternatives`: the stage, its cost and the parameter values, as overrides of
+the fitted model). A dose calculation with `model_sensitivity: true` (GPU engine) recalculates the plan with each
+of them and reports the high-dose ratio to the main result (`model_sensitivity` in the job result) and a note
+with the largest change. The other stages keep their fitted values, so an alternative is an approximation of a
+full refit with that value. Models fitted before this was added take the alternatives from their stored fit
+report.
+
+**Choosing the model for a beam.** For each beam the calculation looks for an active fitted model with the
+beam's energy, fluence mode and MLC type, preferring one whose machine names include the beam's machine; models
+without machine names apply to every machine. Without one, it uses the built-in demo model. The MLC type includes
+the leaf geometry: the plan's leaf boundaries identify a Millennium 120 or an HD120 MLC, and a model that names
+its MLC family (`mlc_family`, inherited by models fitted from it) is used only for beams of that family, because
+leaf widths and DLG differ. The demo models exist for both (`demo-6x`, `demo-6xfff` with Millennium 120;
+`demo-6x-hd120`, `demo-6xfff-hd120` with HD120); fit an HD120 machine starting from an HD120 model.
+
+**Fitting a beam model to beam data.** `rtgaia-dosecalc fit-model` starts from a beam model (its geometry and its
+parameters as the prior), fits it to one or more datasets and checks the result against those datasets and,
+separately, against validation datasets that were not used in the fit:
+
+```
+uv run rtgaia-dosecalc fit-model --model demo-6x --fit pub-beyer2013-6x --validate pub-akino2020-6x \
+    --data-dir "$RTGAIA_DATA_DIR/dosecalc" --output /tmp/fit
+```
+
+The dose is linear in the source components, so each component (the primary source in four energy groups, head
+scatter, electron contamination) is simulated once per measurement condition and any weighting is a sum; non-linear
+parameters are searched on small grids. The fit runs in stages, each using only the measurements that constrain it
+physically: the spectrum from PDD, TPR and TMR points beyond 3 cm, TPR20,10 and %dd(10)x (pulled towards the
+prior); electron contamination from the depth of maximum dose and depth-dose points within 3 cm; the focal spot
+from the penumbra, field width and profiles of fields up to 10 × 10 cm and the output factors of fields up to
+4 × 4 cm; the radial fluence from the in-field part of full profiles (within 80 % of the
+half-width; penumbra and out-of-field points belong to the focal spot and head scatter, which would otherwise be
+traded for the outer nodes) and FFF unflatness and slope, pulled towards the prior's shape, smoothed, and only
+up to the largest radius the data reach; head scatter and monitor backscatter from output factors (with square fields
+only the sum b_x + b_y is constrained, and the report says so); the collimator density factor from MLC
+transmission. The angular spread of FFF beams stays at the prior: the radial fluence multiplies the angular
+distribution and already describes any off-axis shape, so a separate grid search for the angular spread would be
+redundant (and it was the most expensive part of a fit). Head-scatter and electron-contamination components are
+simulated with a quarter of the histories and each radial-fluence node with a third, because they are small parts
+of the dose or are summed. The sequence runs twice because the stages interact; `fit.json` records the number of
+new simulations and their time for every stage. Residuals are expressed in tolerance units,
+so a stage that ends with residuals at or below 1 reproduces its measurements within tolerance.
+
+The output directory holds `model.json` (the fitted model: new id, the datasets it was fitted to and the
+prior's id and hash), `fit.json` (for every stage: the parameters, their uncertainties, the measurement ids it
+used, the cost before and after, the grid it searched, and **equally good alternatives** — other grid points
+whose cost is within 1 of the best, which mark a weakly constrained parameter) and `checks.json` (the point-by-point
+comparison with the fit datasets and the validation datasets). Parameters that no measurement constrains keep
+the prior value and are listed as unconstrained in the model's limitations; a model fitted to any data that are
+not measurements is marked as a demo model.
+
 ## Resource limits
 
 | Limit | Default | Setting |
@@ -1148,10 +1603,10 @@ All of these require sign-in; the role needed is shown.
 
 | Endpoint | Role | Content |
 |---|---|---|
-| `GET /api/v1/jobs?kind=&case_id=&limit=` | viewer | Recent jobs (`export`, `import`, `send`, `retrieve`, plugin jobs) with status, phase, progress, attempts and errors |
-| `GET /api/v1/jobs/{job_id}` | viewer | One job |
-| `GET /api/v1/audit?user=&case_id=&limit=` | viewer | Audit events (the UI shows them to administrators) |
-| `GET /api/v1/audit/status` | viewer | Audit events waiting to be written |
+| `GET /api/v1/jobs?kind=&case_id=&limit=` | viewer | Recent jobs (`export`, `import`, `send`, `retrieve`, plugin jobs) with status, phase, progress, attempts and errors; viewers see only their own jobs |
+| `GET /api/v1/jobs/{job_id}` | viewer | One job (for viewers, only their own; others' jobs and downloads give 404) |
+| `GET /api/v1/audit?user=&case_id=&limit=` | contourer | Audit events (the UI shows them to administrators) |
+| `GET /api/v1/audit/status` | contourer | Audit events waiting to be written |
 | `GET /api/v1/storage/status` | viewer | Disk usage per disk (paths only for administrators) |
 | `GET /api/v1/storage/integrity` | admin | Integrity check summary and problems |
 | `GET /api/v1/dimse/status` | viewer | AE title, receiver port and receiver status |

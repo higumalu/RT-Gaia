@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { licenseNotice, parseAllowLicenses, registerProblems, sortRows, STATUS_LABEL, statusClass } from './model';
 import { pluginsApi, type PluginRow } from './pluginsApi';
 import { t } from '../../core/i18n';
+import { confirmDialog, promptDialog } from '../components/confirmDialog';
 
 export function PluginsTab(): React.JSX.Element {
   const [rows, setRows] = useState<PluginRow[] | null>(null);
@@ -107,12 +108,32 @@ export function PluginsTab(): React.JSX.Element {
                 </td>
                 <td>{p.version}</td>
                 <td>
-                  <span className={statusClass(p.status)}>{t(STATUS_LABEL[p.status])}</span>
+                  <span className={statusClass(p.status)}>{t(STATUS_LABEL[p.status] ?? p.status)}</span>
+                  {p.status === 'quarantined' && <div className="error-text small">{t('UI bundle 跟登錄時不同（可能被改過），已停止使用。確認是可信的新版後，移除再重新登錄。')}</div>}
                   {p.error && <div className="error-text small">{p.error}</div>}
                 </td>
                 <td>
                   <code>{p.endpoint}</code>
                   {p.token_set === false && <div className="warning small">{t('沒有 token')}</div>}
+                  {p.effective_artifact_origins && (
+                    <div className="muted small" title={t('plugin 回傳的結果檔只能從這些來源下載（endpoint 自己、manifest 宣告的，加上這裡核可的）')}>
+                      {t('結果檔來源：{list}', { list: p.effective_artifact_origins.join(', ') })}{' '}
+                      <button
+                        type="button"
+                        className="linkish"
+                        disabled={busy === p.plugin_id}
+                        onClick={() => {
+                          void promptDialog(t('額外核可的結果檔來源（http(s)://主機:port，逗號分隔；留空＝不額外核可）'), { initial: (p.artifact_origins ?? []).join(', '), okLabel: t('儲存') }).then((text) => {
+                            if (text === null) return;
+                            const origins = text.split(',').map((x) => x.trim()).filter(Boolean);
+                            void run(p.plugin_id, () => pluginsApi.update(p.plugin_id, { artifact_origins: origins }));
+                          });
+                        }}
+                      >
+                        {t('編輯')}
+                      </button>
+                    </div>
+                  )}
                 </td>
                 <td>{p.required_role}</td>
                 <td>{p.has_ui ? t('有') : '—'}</td>
@@ -131,7 +152,9 @@ export function PluginsTab(): React.JSX.Element {
                     className="linkish"
                     disabled={busy === p.plugin_id}
                     onClick={() => {
-                      if (confirm(t('移除 plugin {label}？進行中的工作會失敗；暫存區既有結果不受影響。', { label: t(p.label) }))) void run(p.plugin_id, () => pluginsApi.remove(p.plugin_id));
+                      void confirmDialog(t('移除 plugin {label}？進行中的工作會失敗；暫存區既有結果不受影響。', { label: t(p.label) }), { okLabel: t('移除'), danger: true }).then((ok) => {
+                        if (ok) void run(p.plugin_id, () => pluginsApi.remove(p.plugin_id));
+                      });
                     }}
                   >
                     {t('移除')}

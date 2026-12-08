@@ -2,7 +2,8 @@
 
 * `Job`：一個非同步工作（現在只有 `export`；之後 `import`、`inference`、`render3d` 都是同一張表）。
 * `MemoryJobQueue`（沒有 DB）與 `DbJobQueue`（Postgres，`FOR UPDATE SKIP LOCKED` 領工作）同一個介面。
-* `worker_loop(app)`：app 啟動時一條 asyncio task，輪詢領工作 → 依 `kind` 執行 → 進度寫回佇列並推 `job.progress`。
+* `worker_loops(app)`：app 啟動時兩條 asyncio task（長工作一條、其他一條，`LANES`），各自輪詢領工作 → 依 `kind`
+  執行 → 進度寫回佇列並推 `job.progress`。
   單行程時 worker 就在 app 裡；多行程（第 4 段）時可以另起 `rtgaia-testbe worker` 行程連同一個 DB。
 * 結果（匯出的 RTSTRUCT）進 blob store（namespace `exports`），下載端點從那裡讀 —— 重啟後仍可下載。
 * 用 DB 當佇列而非 Celery 的理由：job 狀態與領域狀態在同一個資料庫、同一套備份與交易語意；
@@ -24,7 +25,10 @@ from typing import Any, Literal, Protocol
 
 log = logging.getLogger(__name__)
 
-JobKind = Literal["export", "import", "send", "retrieve", "plugin", "service.call"]
+JobKind = Literal[
+    "export", "import", "send", "retrieve", "plugin", "service.call", "dosecalc", "beamfit", "planning", "kbp", "bnct",
+    "registration",
+]
 JobStatus = Literal["queued", "running", "done", "failed"]
 
 MAX_ATTEMPTS = 3
@@ -128,10 +132,30 @@ class Job:
 #: `find` 一頁幾筆。
 FIND_PAGE = 200
 
+LONG_KINDS: tuple[str, ...] = ("dosecalc", "beamfit", "planning", "kbp", "bnct", "registration")
+"""跑幾分鐘到一小時的工作（GPU）。worker 分兩條線各自領工作：長工作一條、其他（存檔、匯出、匯入、送出）一條 ——
+以前只有一條，計畫存入資料庫的匯出要排在正在跑的逆向計畫後面等幾十分鐘。"""
+LANES = ("short", "long")
+
+
+def lane_kinds(lane: str | None) -> tuple[tuple[str, ...] | None, tuple[str, ...]]:
+    """一條線領哪些工作：(只領這些 kind 或 None ＝ 不限, 不領這些 kind)。"""
+    if lane == "long":
+        return LONG_KINDS, ()
+    if lane == "short":
+        return None, LONG_KINDS
+    return None, ()
+
+
+def lane_accepts(lane: str | None, kind: str) -> bool:
+    only, exclude = lane_kinds(lane)
+    base = kind.split(":", 1)[0]
+    return (only is None or base in only) and base not in exclude
+
 
 class JobQueue(Protocol):
     async def enqueue(self, job: Job) -> Job: ...
-    async def claim(self, worker_id: str) -> Job | None: ...
+    async def claim(self, worker_id: str, *, lane: str | None = None) -> Job | None: ...
     async def update(self, job: Job, *, release_lease: bool = False) -> None: ...
     async def get(self, job_id: str) -> Job | None: ...
     async def list(self, case_id: str | None = None, *, limit: int = 50) -> list[Job]: ...
@@ -192,10 +216,10 @@ class MemoryJobQueue:
         self.jobs[job.job_id] = _copy(job)
         return job
 
-    async def claim(self, worker_id: str) -> Job | None:
+    async def claim(self, worker_id: str, *, lane: str | None = None) -> Job | None:
         await self.reclaim_expired()
         for job in sorted(self.jobs.values(), key=lambda j: j.requested_at):
-            if job.status == "queued":
+            if job.status == "queued" and lane_accepts(lane, str(job.kind)):
                 job.status = "running"
                 job.worker_id = worker_id
                 job.started_at = _now()
@@ -385,7 +409,7 @@ def _default_label(
     if unapproved and len(f"{label} DRAFT") <= 16:
         label = f"{label} DRAFT"
     if ascii_only:
-        # Varian profile 用英文組（把中文硬轉 ASCII 只會剩一串底線）
+        # 英文組：Varian profile（把中文硬轉 ASCII 只會剩一串底線），以及英文介面送出的匯出
         description = " | ".join(
             [
                 f"RT-Gaia {date}",
@@ -425,7 +449,7 @@ async def run_export(app: Any, job: Job) -> None:
     from .rtstruct import PHI_TAGS, build_rtstruct, read_identity, validate_tags
 
     body = job.request
-    if body.get("format") == "rtdose":
+    if body.get("format") in ("rtdose", "rtplan", "reg"):
         await _finish_prebuilt_rtdose(app, job)
         return
     case = await app.case_async(job.case_id)
@@ -493,6 +517,7 @@ async def run_export(app: Any, job: Job) -> None:
                 "mask_dense": st.dense(grid),
                 # 來源 RTSTRUCT 的類型；沒有 → profile 依名字推（之前一律「名字含 PTV 才 PTV、其餘 ORGAN」）
                 "interpreted_type": st.interpreted_type,
+                "density_override": st.density_override,
                 "provenance_source": getattr(st.provenance, "source", None),
             }
         )
@@ -501,8 +526,9 @@ async def run_export(app: Any, job: Job) -> None:
     from .export_profile import apply_profile, default_profile
 
     profile = str(body.get("profile") or default_profile())
+    # Varian 一律英文（Eclipse 顯示不了中文）；通用 profile 跟送出匯出的人的介面語言（繁中才寫中文）
     label, description = _default_label(
-        case, structure_ids, body, user=job.requested_by, ascii_only=profile == "varian"
+        case, structure_ids, body, user=job.requested_by, ascii_only=profile == "varian" or body.get("lang") != "zh-TW"
     )
     applied = apply_profile(
         profile,
@@ -530,6 +556,7 @@ async def run_export(app: Any, job: Job) -> None:
         description=description,
         series_description=applied.header.get("series_description", ""),
         charset=applied.charset,
+        sop_instance_uid=str(body["sop_instance_uid"]) if body.get("sop_instance_uid") else None,
     )
     buf = io.BytesIO()
     ds.save_as(buf, enforce_file_format=True)
@@ -611,13 +638,14 @@ async def _save_blob_to_library(app: Any, job: Job, data: bytes, sop_uid: str) -
 
 
 async def _finish_prebuilt_rtdose(app: Any, job: Job) -> None:
-    """劑量運算結果的 RTDOSE 已經由 API 行程組好放進 blob（暫存結果只在 API 的記憶體裡，worker 讀不到）；
+    """劑量運算結果的 RTDOSE（或逆向計畫的 RTPLAN）已經由 API 行程組好放進 blob（暫存結果只在 API 的記憶體裡，
+    worker 讀不到）；
     這裡只收尾：結果欄位、（要的話）進匯入管線。下載、匯出紀錄、送到節點都跟 RS 匯出同一套。"""
     key = str(job.request["prebuilt_blob_key"])
     data = app.export_blobs_get(key)
     job.result_blob_key = key
     job.result = dict(job.request.get("prebuilt_result") or {})
-    job.result["format"] = "rtdose"
+    job.result["format"] = str(job.request.get("format") or "rtdose")
     if job.request.get("save_to_library"):
         await _save_blob_to_library(app, job, data, str(job.result.get("result_uid") or job.job_id))
 
@@ -760,12 +788,18 @@ async def run_retrieve(app: Any, job: Job) -> None:
         raise ValueError(f"節點 {node.name} 沒有「可送出」角色（沒有 host／port），不能向它拉資料")
     study_uids = [str(u) for u in job.request.get("study_uids") or []]
     series_uids = [str(u) for u in job.request.get("series_uids") or []]
+    series_study_uids = {str(k): str(v) for k, v in dict(job.request.get("series_study_uids") or {}).items()}
     method = str(job.request.get("method") or "move").lower()
     await _progress(app, job, "associate", 5)
     if method == "move":
         dest = node.move_destination_aet or dimse.our_ae_title()
         result = await asyncio.to_thread(
-            dimse.move, node, study_uids=study_uids, series_uids=series_uids, destination_aet=dest
+            dimse.move,
+            node,
+            study_uids=study_uids,
+            series_uids=series_uids,
+            destination_aet=dest,
+            series_study_uids=series_study_uids,
         )
         job.result = {
             **result,
@@ -773,11 +807,21 @@ async def run_retrieve(app: Any, job: Job) -> None:
             "destination_aet": dest,
             "note": "資料由我方 SCP 接收後另開 import job",
         }
+        if result["error"]:
+            # 被拒（例：對方不認得 move destination）以前會顯示「完成 0 筆」；計數在 job 結果裡
+            raise RuntimeError(result["error"])
     elif method == "get":
         out_dir = Path(app.staging_root()) / f"get_{job.job_id}"
         result = await asyncio.to_thread(
-            dimse.get, node, study_uids=study_uids, series_uids=series_uids, out_dir=out_dir
+            dimse.get,
+            node,
+            study_uids=study_uids,
+            series_uids=series_uids,
+            out_dir=out_dir,
+            series_study_uids=series_study_uids,
         )
+        if result["error"] and not result["received"]:
+            raise RuntimeError(result["error"])
         await _progress(app, job, "import", 60)
         sub = Job(
             job_id=job.job_id,
@@ -790,6 +834,9 @@ async def run_retrieve(app: Any, job: Job) -> None:
         )
         await run_import(app, sub)
         job.result = {**result, "method": "get", "import": sub.result}
+        if result["error"]:
+            # 收到的已經匯入（留在資料庫，計數在 job 結果裡），但這次拉回不完整
+            raise RuntimeError(result["error"])
     else:
         raise ValueError("method 必須是 move 或 get")
 
@@ -857,7 +904,49 @@ HANDLERS = {
     "retrieve": run_retrieve,
     "plugin": run_plugin,
     "service.call": run_service_call,
+    "dosecalc": lambda app, job: _dosecalc(app, job),
+    "beamfit": lambda app, job: _beamfit(app, job),
+    "planning": lambda app, job: _planning(app, job),
+    "kbp": lambda app, job: _kbp(app, job),
+    "bnct": lambda app, job: _bnct(app, job),
+    "registration": lambda app, job: _registration(app, job),
 }
+
+
+async def _bnct(app: Any, job: Job) -> None:
+    from .bnct_jobs import run_bnct
+
+    await run_bnct(app, job)
+
+
+async def _registration(app: Any, job: Job) -> None:
+    from .registration_jobs import run_registration
+
+    await run_registration(app, job)
+
+
+async def _kbp(app: Any, job: Job) -> None:
+    from .planning_kbp import run_kbp
+
+    await run_kbp(app, job)
+
+
+async def _planning(app: Any, job: Job) -> None:
+    from .planning_jobs import run_planning
+
+    await run_planning(app, job)
+
+
+async def _beamfit(app: Any, job: Job) -> None:
+    from .beam_model_jobs import run_beamfit
+
+    await run_beamfit(app, job)
+
+
+async def _dosecalc(app: Any, job: Job) -> None:
+    from .dosecalc_jobs import run_dosecalc
+
+    await run_dosecalc(app, job)
 
 
 async def run_job(app: Any, job: Job) -> None:
@@ -913,7 +1002,8 @@ WORKER_BACKOFF_MAX_SECONDS = 30.0
 HEARTBEAT_FILE_EVERY_SECONDS = 5.0
 
 
-def _health(app: Any) -> dict[str, Any]:
+def _health(app: Any, lane: str | None = None) -> dict[str, Any]:
+    """`app.worker_health` 是短工作那條線（應該一直在 tick）；長工作那條在 `["long"]`。"""
     h = getattr(app, "worker_health", None)
     if not isinstance(h, dict):
         h = {}
@@ -921,6 +1011,11 @@ def _health(app: Any) -> dict[str, Any]:
             app.worker_health = h
         except AttributeError:
             pass
+    if lane == "long":
+        sub = h.get("long")
+        if not isinstance(sub, dict):
+            sub = h["long"] = {}
+        return sub
     return h
 
 
@@ -941,7 +1036,19 @@ def _touch_heartbeat_file(state: dict[str, float]) -> None:
         log.warning("Cannot write the worker heartbeat file %s", path)
 
 
-async def worker_loop(app: Any, *, poll_seconds: float = 0.3) -> None:
+async def worker_loops(app: Any, *, poll_seconds: float = 0.3) -> None:
+    """兩條線（`LANES`）一起跑；任何一條意外結束，整個就結束（獨立 worker 行程靠這個以非零碼退出、被重啟）。"""
+    tasks = [asyncio.create_task(worker_loop(app, poll_seconds=poll_seconds, lane=lane)) for lane in LANES]
+    try:
+        done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            t.result()
+    finally:
+        for t in tasks:
+            t.cancel()
+
+
+async def worker_loop(app: Any, *, poll_seconds: float = 0.3, lane: str | None = None) -> None:
     """領工作 → 執行 → 收尾，永遠不因單一工作或 DB 暫時故障而結束。
 
     以前只有 claim 包在 try 裡；`run_job` 的最後收尾（寫回結果、推通知）一丟例外，整個迴圈就結束，
@@ -952,7 +1059,7 @@ async def worker_loop(app: Any, *, poll_seconds: float = 0.3) -> None:
     import time
 
     worker_id = f"{socket.gethostname()}:{uuid.uuid4().hex[:6]}"
-    health = _health(app)
+    health = _health(app, lane)
     health.update({"worker_id": worker_id, "started_at": time.time(), "jobs": 0, "errors": 0, "busy_job": None})
     beat: dict[str, float] = {}
     failures = 0
@@ -961,7 +1068,7 @@ async def worker_loop(app: Any, *, poll_seconds: float = 0.3) -> None:
         _touch_heartbeat_file(beat)
         try:
             queue = await app.job_queue_async()
-            job = await queue.claim(worker_id)
+            job = await (queue.claim(worker_id, lane=lane) if lane is not None else queue.claim(worker_id))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - DB 暫時掛了：等一下再試

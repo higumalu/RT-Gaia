@@ -133,6 +133,14 @@ export interface SendBody {
   confirm_derived?: boolean;
 }
 
+export interface RetrieveBody {
+  study_uids?: string[];
+  series_uids?: string[];
+  /** series → study：SERIES 層的 retrieve 要帶上層的 StudyInstanceUID（Study Root 的 unique key 階層）。 */
+  series_study_uids?: Record<string, string>;
+  method: 'move' | 'get';
+}
+
 export interface RemoteJob {
   readonly job_id: string;
   readonly kind: string;
@@ -187,7 +195,7 @@ export const dimseApi = {
   // 一次拿滿（上限 500），前端分頁 —— 翻頁不再對 PACS 重查
   find: (id: string, level: 'patient' | 'study' | 'series', query: Record<string, string>): Promise<FindResult> =>
     call(`/dimse/nodes/${encodeURIComponent(id)}/find`, json('POST', { level, query, limit: 500 })),
-  retrieve: (id: string, body: { study_uids?: string[]; series_uids?: string[]; method: 'move' | 'get' }): Promise<RemoteJob> =>
+  retrieve: (id: string, body: RetrieveBody): Promise<RemoteJob> =>
     call(`/dimse/nodes/${encodeURIComponent(id)}/retrieve`, json('POST', body)),
   send: (id: string, body: SendBody): Promise<RemoteJob> =>
     call(`/dimse/nodes/${encodeURIComponent(id)}/send`, json('POST', body)),

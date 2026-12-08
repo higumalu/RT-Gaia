@@ -15,6 +15,7 @@ JSON Schema 表達不了「這個欄位要用結構選擇器」或「這個範�
 | `boolean` | 開關 | `per_slice` |
 | `enum` | 下拉 | `mode` |
 | `structure-picker` | **結構清單選擇器**（同 FoR、排除自己） | `other_structure_id` |
+| `structure-list` | **可以選多個的結構清單**（同 FoR、排除自己；回傳 id 陣列） | `other_structure_ids` |
 | `slice-range` | **在視圖上拖出範圍**（回傳兩個索引） | `slice_range` |
 | `hu-range` | HU 區間（兩個數字，帶預設集） | `hu_range` |
 | `seed` | **以十字線所在體素當種子**（回傳 ijk） | `seed_ijk` |
@@ -33,6 +34,8 @@ from typing import Any
 import numpy as np
 import SimpleITK as sitk
 from rtgaia_geom.grid import Grid
+
+from . import morphology
 
 OpFn = Callable[[np.ndarray, Grid, dict[str, Any], "OpContext"], np.ndarray]
 
@@ -96,12 +99,18 @@ def get_op(op_id: str) -> Op:
 # * `smooth`：高斯後閾值 0.5 —— 方塊外的點，結構全在它的一側，模糊後 ≤ 0.5，所以結果不會長出方塊；
 #   每側留 4σ（換成各軸的體素數）＋ 1，遞迴高斯在裁切邊界的處理碰不到結構
 #
+# * `margin`、`open`、`close`：最多長到外擴的距離；每側留那麼多
+#
 # `threshold`、`region_grow`、`boolean`、`interpolate` 要看影像或別的結構、會長到方塊外，照舊整個網格。
 
 _LOCAL_MARGIN_MM: dict[str, Callable[[dict[str, Any]], float]] = {
     "fill_holes": lambda p: 0.0,
     "remove_islands": lambda p: 0.0,
     "smooth": lambda p: 4.0 * float(p.get("sigma_mm", 1.5)),
+    # 外擴最多長到最大的那個方向；內縮、開、閉不會長出去，留一樣的邊距讓邊界條件跟整個網格相同
+    "margin": lambda p: max(morphology.margins_from(p).values()),
+    "open": lambda p: max(morphology.margins_from(p, "radius_mm", 2.0).values()),
+    "close": lambda p: max(morphology.margins_from(p, "radius_mm", 2.0).values()),
 }
 
 
@@ -250,17 +259,28 @@ def smooth(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext)
 @register_op(
     "boolean",
     label="布林運算",
-    description="與另一個結構做聯集／交集／相減。",
+    description="與其他結構做聯集／交集／相減（可以選多個：聯集、交集是全部一起；相減是減掉它們的聯集）。",
     params_schema={
         "type": "object",
-        "required": ["other_structure_id", "mode"],
+        "required": ["mode"],
         "properties": {
+            "other_structure_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "title": "其他結構",
+                "x-ui-widget": "structure-list",
+                "x-same-frame-of-reference": True,
+                "x-exclude-self": True,
+            },
             "other_structure_id": {
                 "type": "string",
                 "title": "另一個結構",
+                "description": "只有一個時的舊寫法（跟 other_structure_ids 合在一起算）",
                 "x-ui-widget": "structure-picker",
                 "x-same-frame-of-reference": True,
                 "x-exclude-self": True,
+                "x-hidden": True,
             },
             "mode": {
                 "type": "string",
@@ -273,19 +293,124 @@ def smooth(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext)
     },
 )
 def boolean(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext) -> np.ndarray:
-    other = ctx.other_mask(str(params["other_structure_id"]))
+    ids = [str(x) for x in params.get("other_structure_ids") or [] if str(x)]
+    if params.get("other_structure_id"):
+        ids.insert(0, str(params["other_structure_id"]))
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        raise ValueError("布林運算至少要選一個其他結構")
     mode = params.get("mode", "union")
-    a = mask.astype(bool)
-    b = other.astype(bool)
-    if mode == "union":
-        out = a | b
-    elif mode == "intersect":
-        out = a & b
-    elif mode == "subtract":
-        out = a & ~b
-    else:
+    if mode not in ("union", "intersect", "subtract"):
         raise ValueError(f"未知的 boolean mode {mode!r}")
+    out = mask.astype(bool)
+    for sid in ids:
+        other = ctx.other_mask(sid).astype(bool)
+        if mode == "union":
+            out |= other
+        elif mode == "intersect":
+            out &= other
+        else:
+            out &= ~other
     return out.astype(np.uint8)
+
+
+_DIRECTION_TITLES = {
+    "right": "右",
+    "left": "左",
+    "anterior": "前",
+    "posterior": "後",
+    "superior": "頭",
+    "inferior": "腳",
+}
+
+
+def _six_directions(base: str, title: str, default: float, minimum: float = 0.0) -> dict[str, Any]:
+    """「各方向」一個欄位＋六個方向（病人的右左前後頭腳）各一個；方向留空 ＝ 用「各方向」的值。"""
+    return {
+        base: {
+            "type": "number",
+            "minimum": minimum,
+            "maximum": morphology.MAX_MARGIN_MM,
+            "default": default,
+            "title": title,
+            "x-ui-widget": "number",
+            "x-unit": "mm",
+        },
+        **{
+            f"{d}_mm": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": morphology.MAX_MARGIN_MM,
+                "title": _DIRECTION_TITLES[d],
+                "x-ui-widget": "number",
+                "x-unit": "mm",
+            }
+            for d in morphology.DIRECTIONS
+        },
+    }
+
+
+@register_op(
+    "margin",
+    label="外擴／內縮",
+    description=(
+        "結構往外長（外擴）或往內縮幾 mm，例：CTV → PTV、PRV。六個方向（病人的右左前後頭腳）可以各自不同，"
+        "留空的方向用「各方向」的值。用 FFT 卷積算，大的邊距也很快。"
+    ),
+    params_schema={
+        "type": "object",
+        "required": ["mode"],
+        "properties": {
+            "mode": {
+                "type": "string",
+                "enum": ["expand", "shrink"],
+                "default": "expand",
+                "title": "外擴或內縮",
+                "x-ui-widget": "enum",
+            },
+            **_six_directions("margin_mm", "各方向", 5),
+        },
+    },
+)
+def margin(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext) -> np.ndarray:
+    mode = params.get("mode", "expand")
+    if mode not in ("expand", "shrink"):
+        raise ValueError(f"未知的 margin mode {mode!r}")
+    return morphology.margin(
+        mask, grid.spacing, grid.direction, morphology.margins_from(params), shrink=mode == "shrink"
+    )
+
+
+def _radius_schema() -> dict[str, Any]:
+    return {"type": "object", "properties": _six_directions("radius_mm", "半徑（各方向）", 2)}
+
+
+@register_op(
+    "open",
+    label="開運算",
+    description=(
+        "先內縮再外擴同一顆球：去掉比球細的突出、細連結與小塊，其餘不變。球的六個方向（右左前後頭腳）可以各自不同，"
+        "留空的方向用「各方向」的半徑；設 0 的方向不做。"
+    ),
+    params_schema=_radius_schema(),
+)
+def open_op(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext) -> np.ndarray:
+    radii = morphology.margins_from(params, "radius_mm", 2.0)
+    return morphology.open_close(mask, grid.spacing, grid.direction, radii, close=False)
+
+
+@register_op(
+    "close",
+    label="閉運算",
+    description=(
+        "先外擴再內縮同一顆球：補起比球窄的縫、凹口與小洞，其餘不變。球的六個方向（右左前後頭腳）可以各自不同，"
+        "留空的方向用「各方向」的半徑；設 0 的方向不做。"
+    ),
+    params_schema=_radius_schema(),
+)
+def close_op(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext) -> np.ndarray:
+    radii = morphology.margins_from(params, "radius_mm", 2.0)
+    return morphology.open_close(mask, grid.spacing, grid.direction, radii, close=True)
 
 
 @register_op(
@@ -487,3 +612,54 @@ def region_grow(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpCon
         out = sitk.ConnectedThreshold(vol, seedList=[(i, j, k)], lower=lo, upper=hi, connectivity=0 if conn == 6 else 1)
         grown = sitk.GetArrayFromImage(out).astype(np.uint8)
     return _apply_mode(mask, grown, str(params.get("mode", "union")))
+
+
+@register_op(
+    "body",
+    label="外輪廓",
+    description=(
+        "從影像找病人的外輪廓（Body／External）：HU 高於門檻的大塊、切掉治療床與毯子的細連結、"
+        "每一片補洞（肺、氣管在裡面）。取代目前的內容。"
+    ),
+    params_schema={
+        "type": "object",
+        "properties": {
+            "hu_threshold": {
+                "type": "number",
+                "default": -400,
+                "title": "HU 門檻（高於它算身體）",
+                "x-ui-widget": "number",
+            },
+        },
+    },
+)
+def body(mask: np.ndarray, grid: Grid, params: dict[str, Any], ctx: OpContext) -> np.ndarray:
+    from scipy import ndimage
+
+    img = _require_image(ctx)
+    raw = img > float(params.get("hu_threshold", -400))
+    # 在切面上做半徑約 3 mm 的開運算：床板的殼、毯子這種薄的東西斷開，身體不受影響
+    radius = [max(1, round(3.0 / float(grid.spacing[a]))) for a in (0, 1)] + [0]
+    opened = sitk.BinaryMorphologicalOpening(to_sitk(raw, grid), radius, sitk.sitkBall)
+    lab = sitk.GetArrayFromImage(sitk.ConnectedComponent(opened))
+    if lab.max() == 0:
+        return np.zeros_like(mask, dtype=np.uint8)
+    sizes = np.bincount(lab.ravel())
+    sizes[0] = 0
+    main = int(sizes.argmax())
+    js = np.flatnonzero((lab == main).any(axis=(0, 2)))
+    keep = np.zeros_like(raw)
+    for n in np.flatnonzero(sizes >= 0.05 * sizes[main]):
+        part = lab == n
+        # 另一大塊（手臂）的前後位置要在身體的範圍裡；床在身體後面，不算
+        if n == main or js[0] <= np.argwhere(part.any(axis=(0, 2))).mean() <= js[-1]:
+            keep |= part
+    # 開運算削掉的皮膚細節補回來（只補緊貼著身體、本來就高於門檻的）
+    se = np.zeros((1, 2 * radius[1] + 1, 2 * radius[0] + 1), dtype=bool)
+    se[0] = True
+    keep |= raw & ndimage.binary_dilation(keep, structure=se)
+    out = np.zeros_like(mask, dtype=np.uint8)
+    for k in range(keep.shape[0]):
+        if keep[k].any():
+            out[k] = ndimage.binary_fill_holes(keep[k])
+    return out

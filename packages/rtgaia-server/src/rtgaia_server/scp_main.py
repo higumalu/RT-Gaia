@@ -17,7 +17,9 @@ from .app import make_state
 
 
 async def _run(state: AppState, port: int | None, host: str | None) -> None:
-    """設定來自 `app_setting.dimse`（env 預設）；`--port`／`--host` 覆寫。訂閱匯流排：`settings.changed` 就重啟。"""
+    """設定來自 `app_setting.dimse`（env 預設）；`--port`／`--host` 覆寫。
+
+    訂閱匯流排：`settings.changed` 就重啟或開關。"""
     loop = asyncio.get_running_loop()
     state.loop = loop
     await state.job_queue_async()
@@ -30,8 +32,14 @@ async def _run(state: AppState, port: int | None, host: str | None) -> None:
             pass
     state.scp_cli_override = {"scp_port": port, "scp_host": host}
     cfg = await state.dimse_settings_async(refresh=True)
-    server = state.start_scp(settings=cfg)
-    print(f"rtgaia-scp: AE {server.ae_title} listening on {server.host}:{server.port}, staging {server.staging_root}")
+    # 服務設定頁把接收端關了（DB 覆寫）就不開；之後在頁面上打開，`settings.changed` 會讓它起來
+    if cfg.scp_enabled:
+        server = state.start_scp(settings=cfg)
+        print(
+            f"rtgaia-scp: AE {server.ae_title} listening on {server.host}:{server.port}, staging {server.staging_root}"
+        )
+    else:
+        print("rtgaia-scp: the receiver is turned off in the service settings; waiting until it is turned on")
     try:
         await stop.wait()
     finally:

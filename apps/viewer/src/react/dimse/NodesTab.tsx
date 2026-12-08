@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { dimseApi, type DicomNode, type DimseStatus, type NodeInput, type ProbeResult, type RemoteJob } from './dimseApi';
 import { CAPABILITIES, CAPABILITY_LABEL, EMPTY_NODE_INPUT, nodeBody, nodeProblems, nodeToInput, rolesLabel, supportsLabel, TS_PRESET_LABEL, TS_PRESETS, tsPresetOf, type TsPreset } from './model';
 import { joinClauses, t } from '../../core/i18n';
+import { confirmDialog } from '../components/confirmDialog';
 
 type FindTest = NonNullable<ProbeResult['find_test']>;
 type Drawer = { kind: 'closed' } | { kind: 'new'; input: NodeInput } | { kind: 'edit'; node: DicomNode; input: NodeInput; findTest?: FindTest | null };
@@ -69,8 +70,9 @@ export function NodesTab(props: { onOpenService: () => void }): React.JSX.Elemen
   };
 
   const remove = (n: DicomNode): void => {
-    if (!window.confirm(t('刪除節點「{name}」（{ae_title}）？', { name: n.name, ae_title: n.ae_title }))) return;
-    void run(n.node_id, () => dimseApi.deleteNode(n.node_id));
+    void confirmDialog(t('刪除節點「{name}」（{ae_title}）？', { name: n.name, ae_title: n.ae_title }), { okLabel: t('刪除'), danger: true }).then((ok) => {
+      if (ok) void run(n.node_id, () => dimseApi.deleteNode(n.node_id));
+    });
   };
 
   const activity = (n: DicomNode): string => {

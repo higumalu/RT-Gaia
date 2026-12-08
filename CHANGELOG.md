@@ -7,7 +7,91 @@ breaking changes.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-10-10
+## [0.2.0] - 2026-12
+
+Dose calculation, experimental inverse planning, image registration, agents and research modules for
+protons, electrons, BNCT, brachytherapy and MR-Linac. RT-Gaia is research software; it is not a medical
+device, and the bundled beam models are demo models.
+
+### Contouring and structures
+
+- Expand and shrink by a margin (the same in all directions or set per direction), opening, closing and
+  booleans of several structures.
+- **Body outline** operation that finds the body on the CT without the couch.
+- Density overrides from the RTSTRUCT (relative electron density, mass density) and implant materials,
+  editable and exported.
+
+### Dose calculation
+
+- Three dose engines: GPU Monte Carlo (photons, electrons and protons), collapsed cone convolution
+  (CCCS) on the GPU, and OpenTOPAS (Geant4) in a container.
+- Recalculation of photon plans: static, step-and-shoot and VMAT beams, enhanced dynamic and physical
+  wedges, bolus, a per-voxel uncertainty map and the dose split by source.
+- Demo beam models (6 MV flattened and flattening-filter-free, dual-layer MLC, HD120; 6–15 MeV electrons)
+  fitted to public data.
+- Beam data pages with public CC BY datasets and CSV and IBA OmniPro import; beam model check, fitting
+  and activation; a beam model page with its MU calibration.
+- CT calibration curves (HU to density and material) managed by administrators, matched by scanner.
+- 3D gamma, a one-click comparison with the TPS dose (gamma and DVH) and a verification report.
+- Electron plan recalculation with applicators and cutouts.
+- Brachytherapy plans: display, TG-43 dose and an Ir-192 Monte Carlo (research).
+- Proton pencil-beam scanning: RT Ion Plan display and plan checks, Monte Carlo dose in Gy(RBE) with
+  LETd, treatment record analysis and reconstruction, robustness evaluation and replanning triggers.
+- Magnetic field in the GPU Monte Carlo for MR-Linac plans (research).
+- BNCT planning with a Geant4 transport engine (research).
+- Dose on a daily image (CBCT or repeat CT), rigid or deformable.
+- Calculated doses are reported inside the body and solid objects only; the dose in air can be shown for
+  display.
+
+### Image registration
+
+- Rigid, affine and deformable registration (demons, B-spline, MIND demons for MR to CT) on the GPU with a
+  CPU fallback, as server jobs with quality figures.
+- Registrations kept with the case: displacement and Jacobian maps, deformed grid, fusion, structure
+  propagation and dose mapping; export and import of Spatial Registration and Deformable Spatial
+  Registration.
+
+### Inverse planning (experimental)
+
+- Goal sets with hard constraints and objectives, templates with TG-263 name matching, and
+  knowledge-based goals from past plans.
+- Techniques: IMRT (step-and-shoot and sliding window), VMAT, 3D conformal with field-in-field and EDW,
+  dynamic conformal arcs, electron forward planning and robust IMPT.
+- Dual-layer MLC machines, automatic beam angles, jaw tracking and MU efficiency options.
+- Several suggested plans with trade-off navigation, Monte Carlo final doses, setup-error robustness and
+  a report (CSV, PDF).
+- Suggested plans saved as unapproved research RTPLANs with their RTDOSE.
+- Goal sets stored with the case and evaluated live on any dose.
+
+### Agents
+
+- Copilot in the viewer: from a patient summary it plans the ROIs, contours organs with the
+  auto-contouring plugin and targets with nnInteractive, builds derived structures (PTV, PRV, Lungs-GTV),
+  checks each result and hands over a review table; it can go on to prescribe, optimize and load a plan.
+- Everything an agent does is marked and can be undone in one step; targets and prescriptions wait for the
+  physician.
+- Autopilot for external agents over MCP (`scripts/rtgaia-mcp.py`) with agent keys.
+- Admin → Agent: model connections, permissions per function group, budgets and idle timeout.
+
+### Plugins
+
+- Interactive segmentation plugin example with nnInteractive.
+- SDK: mask access for tools, commands for agents, token-protected result files.
+- Quarantined plugins and approved result origins on the administration page.
+
+### Review, export and collaboration
+
+- More complete DICOM conformance of created doses and registrations.
+- Sign-ins, failed sign-ins and sign-outs in the audit log.
+- The structure list follows changes made elsewhere right away.
+
+### Platform
+
+- Long jobs run in their own worker queue.
+- The interface language follows the browser until one is chosen.
+- DICOM query and retrieve report failures from the node; in-app dialogs.
+
+## [0.1.0] - 2026-10
 
 First public release. RT-Gaia is research software; it is not a medical device.
 
@@ -97,5 +181,6 @@ First public release. RT-Gaia is research software; it is not a medical device.
 - Continuous integration for Rust, Python and the frontend, including end-to-end tests, performance
   budgets and a deployment smoke test.
 
-[Unreleased]: https://github.com/higumalu/RT-Gaia/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/higumalu/RT-Gaia/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/higumalu/RT-Gaia/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/higumalu/RT-Gaia/releases/tag/v0.1.0

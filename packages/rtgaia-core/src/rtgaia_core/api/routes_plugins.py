@@ -185,9 +185,19 @@ async def run_plugin(plugin_id: str, request: Request, app: AppState = Depends(s
                 raise KeyError(f"沒有 session {session_id}")
         elif body.get("study_id"):
             session = app.store.by_study(str(body["study_id"]), user=user)
+        elif body.get("image_series_id"):
+            # 沒給 study：在這個人自己開著的 session 裡找有這個影像序列的（以前用「最近開的」，同一個人另一個分頁
+            # 開了別的病例，nnInteractive 就開到那個病例去、序列對不上）
+            series_id = str(body["image_series_id"])
+            session = app.store.find_own(
+                user,
+                lambda s: any(str(x.series_id) == series_id for x in s.dataset.series),
+                object_id=series_id,
+                missing=f"你開著的病例裡沒有影像序列 {series_id}",
+            )
         else:
-            # 2026-09-30：沒給 study／session → 這個人自己的 current（以前是全域 current，多人時可能拿到別人的）
-            session = app.store.by_study_or_current(None, user=user)
+            # 什麼都沒給：只開著一個病例才用它；開著兩個以上 → 409，不猜
+            session = app.store.find_own(user, lambda s: True, object_id="", missing="這個人沒有開著的 session")
     except KeyError as exc:
         return _err(PluginError("PL-SCHEMA", f"找不到 session：{exc}", status=404))
     # 送給 plugin 的結構一律經共用讀取閘（別人的暫存結果 404，不會被當輸入送出去）

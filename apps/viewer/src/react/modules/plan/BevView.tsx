@@ -22,7 +22,9 @@ import {
   DRR_PRESETS,
   fetchBeamControlPoints,
   isGammaKnife,
+  cutoutOf,
   leafOpacityOf,
+  spotsAt,
   machineKind,
   machineKindText,
   machinePose,
@@ -37,9 +39,11 @@ import {
   type MlcView,
   type PlanModuleState,
 } from './model';
+import { flaggedAt, useRecordHighlight } from './treatmentRecordModel';
 import { useBevDrr } from './useBevDrr';
 import { usePlans } from './usePlans';
 import { t } from '../../../core/i18n';
+import { backendMessage } from '../../../core/transport/errors';
 
 export interface BevExtras {
   readonly background?: { readonly image: CanvasImageSource; readonly halfMm: number; readonly opacity: number } | undefined;
@@ -59,6 +63,8 @@ export function BevCanvas(props: {
   extras?: BevExtras | undefined;
   /** 視野半邊（mm）；沒給 ＝ 適合開口。 */
   viewHalfMm?: number | undefined;
+  /** 計畫（照射記錄的超標 spot 只畫在同一份計畫上）。 */
+  planId?: string | undefined;
 }): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -74,6 +80,7 @@ export function BevCanvas(props: {
   const fit = useMemo(() => bevViewHalfMm(props.bcp, 'fit'), [props.bcp]);
   const half = props.viewHalfMm ?? fit;
   const { onWheel, onZoom } = props;
+  const highlight = useRecordHighlight();
   useEffect(() => {
     const canvas = canvasRef.current;
     const cp = props.bcp.control_points[clampCp(props.cp, props.bcp.control_points.length)];
@@ -94,9 +101,13 @@ export function BevCanvas(props: {
       background: props.extras?.background,
       contours: props.extras?.contours,
       leafOpacity: props.extras?.leafOpacity,
+      cutout: cutoutOf(props.bcp),
+      applicator: props.bcp.applicator,
+      spots: spotsAt(props.bcp, clampCp(props.cp, props.bcp.control_points.length)),
+      flagged: flaggedAt(highlight, props.planId, props.bcp, clampCp(props.cp, props.bcp.control_points.length)),
     });
     canvas.dataset['areaCm2'] = area.areaCm2.toFixed(2);
-  }, [props.bcp, props.cp, props.only, props.rotate, props.title, props.extras, size, half]);
+  }, [props.bcp, props.cp, props.only, props.rotate, props.title, props.extras, props.planId, highlight, size, half]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -182,7 +193,7 @@ export function BevView({ api }: ViewerPanelProps): React.JSX.Element {
     setLoadError(null);
     fetchBeamControlPoints(studyId, plan.plan_id, beamNumber, http.getJson.bind(http)).then(
       (r) => !cancelled && setBcp(r),
-      (e: unknown) => !cancelled && setLoadError(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => !cancelled && setLoadError(backendMessage(e)),
     );
     return () => {
       cancelled = true;
@@ -374,9 +385,9 @@ export function BevView({ api }: ViewerPanelProps): React.JSX.Element {
           <div className={`bev-stage${sideSketch ? ' with-side' : ''}`}>
             <div className={`bev-canvases ${split ? 'split' : ''}`}>
               {split ? (
-                layers.map((l) => <BevCanvas key={l.type} bcp={bcp} cp={cp} only={l.type} rotate={rotate} title={l.type} onWheel={stepBy} onZoom={zoomBy} extras={extras} viewHalfMm={halfMm} />)
+                layers.map((l) => <BevCanvas key={l.type} bcp={bcp} cp={cp} only={l.type} rotate={rotate} title={l.type} onWheel={stepBy} onZoom={zoomBy} extras={extras} viewHalfMm={halfMm} planId={plan.plan_id} />)
               ) : (
-                <BevCanvas bcp={bcp} cp={cp} rotate={rotate} title={beam ? `${beam.number} ${beam.name}` : undefined} onWheel={stepBy} onZoom={zoomBy} extras={extras} viewHalfMm={halfMm} />
+                <BevCanvas bcp={bcp} cp={cp} rotate={rotate} title={beam ? `${beam.number} ${beam.name}` : undefined} onWheel={stepBy} onZoom={zoomBy} extras={extras} viewHalfMm={halfMm} planId={plan.plan_id} />
               )}
             </div>
             {sideSketch && <MachineSketch bcp={bcp} cp={cp} kind={machineKind(bcp)} position={plan.patient_positions[0] ?? 'HFS'} vertical />}

@@ -69,12 +69,28 @@ c.check('長按 → 十字線移到那裡（冠狀格切片換了）', co0 !== c
 await b.clickButton(`document.querySelector('.task-bar .touch-controls')`, '調窗');
 await sleep(200);
 c.check('「調窗」按下去是開著', await b.evaluate(`[...document.querySelectorAll('.touch-controls button')].find((x) => x.textContent.trim() === '調窗')?.getAttribute('aria-pressed') === 'true'`));
-const w0 = await sumOf('軸向');
+// 量之前等畫面真的畫出來：CI 偶發「0 → 0」＝ 拖曳前軸向格就是空的（本機與 CPU 降速 6 倍都重現不了），
+// 那是畫面還沒畫好，不是調窗沒作用 —— 等到有內容才量；一直空著就照實判定不過，附上畫布狀態
+const painted = async (label, ms) => {
+  const until = Date.now() + ms;
+  let v = await sumOf(label);
+  while (v <= 0 && Date.now() < until) {
+    await sleep(200);
+    v = await sumOf(label);
+  }
+  return v;
+};
+const canvasState = () => b.evaluate(`(() => { const host = ${cell('軸向')}; return [...(host?.querySelectorAll('canvas') ?? [])].map((x) => x.className + ' ' + x.width + 'x' + x.height).join('; ') + ' | ' + (host?.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 120); })()`);
+const w0 = await painted('軸向', 10000);
+c.check('調窗前軸向格有畫面', w0 > 0, w0 > 0 ? String(w0) : `畫面空白（不是調窗的問題）：${await canvasState()}`);
 const sl0 = await sliceOf('軸向');
 await b.touch.drag([[ax.x - 60, ax.y], [ax.x - 20, ax.y + 10], [ax.x + 40, ax.y + 30], [ax.x + 90, ax.y + 40]], { hold: 30 });
-await sleep(600);
-const w1 = await sumOf('軸向');
-c.check('調窗開著：拖曳改變畫面亮度', w0 !== w1, `${w0} → ${w1}`);
+let w1 = await sumOf('軸向');
+for (let t = 0; t < 25 && (w1 === w0 || w1 <= 0); t++) {
+  await sleep(200);
+  w1 = await sumOf('軸向');
+}
+c.check('調窗開著：拖曳改變畫面亮度', w0 > 0 && w1 > 0 && w0 !== w1, `${w0} → ${w1}`);
 c.check('調窗開著：切片不變', (await sliceOf('軸向')) === sl0);
 await b.clickButton(`document.querySelector('.task-bar .touch-controls')`, '調窗');
 

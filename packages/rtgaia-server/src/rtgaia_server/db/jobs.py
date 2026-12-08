@@ -46,7 +46,7 @@ class DbJobQueue:
                 s.add(JobRow(**_to_row(job)))
         return job
 
-    async def claim(self, worker_id: str) -> Job | None:
+    async def claim(self, worker_id: str, *, lane: str | None = None) -> Job | None:
         from sqlalchemy import select
 
         from .models import JobRow
@@ -56,11 +56,15 @@ class DbJobQueue:
             await self.reclaim_expired()
         async with self.sessions() as s:
             async with s.begin():
+                only, exclude = core_jobs.lane_kinds(lane)
+                q = select(JobRow).where(JobRow.status == "queued")
+                if only is not None:
+                    q = q.where(JobRow.kind.in_(only))
+                if exclude:
+                    q = q.where(JobRow.kind.not_in(exclude))
                 row = (
                     await s.execute(
-                        select(JobRow)
-                        .where(JobRow.status == "queued")
-                        .order_by(JobRow.requested_at)
+                        q.order_by(JobRow.requested_at)
                         .limit(1)
                         .with_for_update(skip_locked=True)
                     )
@@ -216,13 +220,17 @@ class DbJobQueue:
             return [_from_row(r) for r in (await s.execute(q)).scalars().all()]
 
 
+PHASE_MAX = 32
+"""`job.phase` 欄位的長度（`models.JobRow`）。"""
+
+
 def _to_row(job: Job) -> dict[str, Any]:
     return {
         "job_id": job.job_id,
         "case_id": job.case_id,
         "kind": job.kind,
         "status": job.status,
-        "phase": job.phase,
+        "phase": job.phase[:PHASE_MAX],  # 欄位 32 字：寫太長的階段不能讓整個工作失敗
         "percent": job.percent,
         "request": job.request,
         "result": job.result,

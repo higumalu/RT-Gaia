@@ -63,6 +63,16 @@ class SqlAdapters:
 
         return DbExportRecords(engine)
 
+    def planning(self, engine: Any) -> Any:
+        from .db.planning import DbPlanning
+
+        return DbPlanning(engine)
+
+    def agent_store(self, engine: Any) -> Any:
+        from .db.agent import DbAgentStore
+
+        return DbAgentStore(engine)
+
     def storage_locations(self, engine: Any) -> Any:
         from .db.storage_locations import DbLocations
 

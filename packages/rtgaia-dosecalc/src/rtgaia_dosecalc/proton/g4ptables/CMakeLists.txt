@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4ptables CXX)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4ptables g4ptables.cc)
+target_compile_options(g4ptables PRIVATE -O2)
+target_link_libraries(g4ptables ${Geant4_LIBRARIES})

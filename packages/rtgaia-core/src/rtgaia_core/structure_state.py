@@ -100,6 +100,12 @@ class StructureState:
     tg263_code: str | None = None
     interpreted_type: str | None = None
     """RTROIInterpretedType（來源 RTSTRUCT 的；匯出時 profile 用它，沒有才依名字推）。"""
+    density_override: dict[str, Any] | None = None
+    """密度覆寫 `{property: REL_ELEC_DENSITY｜MASS_DENSITY｜REL_MASS_DENSITY, value, source: rtstruct｜user}`：
+    劑量計算與逆向計畫把結構裡的材質換成這個密度；匯出時寫回 `ROIPhysicalPropertiesSequence`。"""
+    agent: dict[str, Any] | None = None
+    """agent 畫的：`{run_id, label, profile_id, at}`；人之後改過加 `human_edited: true`、`edited_by`。
+    None ＝ 人畫的或匯入的。"""
     default_visible: bool = True
     temporal_group_id: str | None = None
     frame_index: int | None = None

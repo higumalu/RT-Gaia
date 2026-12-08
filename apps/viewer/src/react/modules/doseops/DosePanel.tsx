@@ -24,6 +24,7 @@ import { DOSE_OPS_MODULE_ID, type DoseOpsModuleState } from './state';
 import { SignedStats } from './SignedStats';
 import {
   DOSE_OPS,
+  doseRangeText,
   formProblem,
   needsB,
   previewText,
@@ -39,11 +40,17 @@ import {
   type BeamGroup,
 } from './model';
 import { joinClauses, t } from '../../../core/i18n';
+import { GammaForm, GammaObject } from './Gamma';
+import { UncertaintyObject } from './Uncertainty';
+import { backendMessage } from '../../../core/transport/errors';
 
 export function DosePanel({ api }: ViewerPanelProps): React.JSX.Element | null {
   const { layers, frameGroups, studyId } = api.state;
   const doses = layers.filter((l) => l.kind === 'dose');
-  const doseKey = doses.map((l) => l.layerId).join('|');
+  const doseKey = layers
+    .filter((l) => l.kind === 'dose' || l.kind === 'gamma' || l.kind === 'uncertainty' || l.kind === 'displacement' || l.kind === 'letd')
+    .map((l) => l.layerId)
+    .join('|');
   const [sources, setSources] = useState<DoseOpSource[]>([]);
   const [results, setResults] = useState<DoseOpResult[]>([]);
   const [beamGroups, setBeamGroups] = useState<BeamGroup[]>([]);
@@ -70,12 +77,12 @@ export function DosePanel({ api }: ViewerPanelProps): React.JSX.Element | null {
   const spaces = useMemo(
     () =>
       groupLayersByFrame(layers, frameGroups)
-        .filter((g) => g.doses.length > 0)
-        .map((g) => ({ forUid: g.frameOfReferenceUid, title: `${g.title}${g.role === 'primary' ? t('（主要）') : ''}`, doses: g.doses })),
+        .filter((g) => g.doses.length > 0 || g.gammas.length > 0 || g.uncertainties.length > 0)
+        .map((g) => ({ forUid: g.frameOfReferenceUid, title: `${g.title}${g.role === 'primary' ? t('（主要）') : ''}`, doses: g.doses, gammas: g.gammas, uncertainties: g.uncertainties })),
     [layers, frameGroups],
   );
   if (doses.length === 0) return null;
-  const sel = selected !== null && doses.some((l) => l.contentRef === selected) ? selected : null;
+  const sel = selected !== null && layers.some((l) => (l.kind === 'dose' || l.kind === 'gamma' || l.kind === 'uncertainty' || l.kind === 'displacement' || l.kind === 'letd') && l.contentRef === selected) ? selected : null;
   const beamSum = async (g: BeamGroup): Promise<void> => {
     if (!studyId) return;
     setSumming(g.plan_sop_uid);
@@ -84,7 +91,7 @@ export function DosePanel({ api }: ViewerPanelProps): React.JSX.Element | null {
       await reload();
       setSelected(r.series_id);
     } catch (e) {
-      api.commands.setError(t('合成計畫劑量失敗：{msg}', { msg: e instanceof Error ? e.message : String(e) }));
+      api.commands.setError(t('合成計畫劑量失敗：{msg}', { msg: backendMessage(e) }));
     } finally {
       setSumming(null);
     }
@@ -134,7 +141,7 @@ export function DosePanel({ api }: ViewerPanelProps): React.JSX.Element | null {
                       [
                         res ? t('暫存結果') : '',
                         src?.fractions_planned ? t('{n} 次', { n: src.fractions_planned }) : '',
-                        typeof src?.max_gy === 'number' ? (src.min_gy !== null && src.min_gy < 0 ? t('{min} … {max} Gy', { min: src.min_gy.toFixed(2), max: src.max_gy.toFixed(2) }) : `Dmax ${src.max_gy.toFixed(2)} Gy`) : '',
+                        typeof src?.max_gy === 'number' ? doseRangeText(src.min_gy ?? 0, src.max_gy, src.min_gy !== null && src.min_gy < 0, src.dose_type) : '',
                       ].filter(Boolean),
                     )}
                   </span>
@@ -147,6 +154,43 @@ export function DosePanel({ api }: ViewerPanelProps): React.JSX.Element | null {
               );
             })}
           </ul>
+          {sp.gammas.length > 0 && (
+            <ul className="dose-objects gamma-objects" aria-label={t('γ 比較')}>
+              {sp.gammas.map((layer) => (
+                <GammaObject
+                  key={layer.layerId}
+                  api={api}
+                  layer={layer}
+                  result={results.find((r) => r.series_id === layer.contentRef)}
+                  selected={sel === layer.contentRef}
+                  onSelect={() => setSelected(sel === layer.contentRef ? null : layer.contentRef)}
+                  onDiscarded={() => {
+                    setSelected(null);
+                    void reload();
+                  }}
+                />
+              ))}
+            </ul>
+          )}
+          {sp.uncertainties.length > 0 && (
+            <ul className="dose-objects uncertainty-objects" aria-label={t('統計不確定度')}>
+              {sp.uncertainties.map((layer) => (
+                <UncertaintyObject
+                  kind={layer.kind === 'displacement' || layer.kind === 'letd' ? layer.kind : 'uncertainty'}
+                  key={layer.layerId}
+                  api={api}
+                  layer={layer}
+                  result={results.find((r) => r.series_id === layer.contentRef)}
+                  selected={sel === layer.contentRef}
+                  onSelect={() => setSelected(sel === layer.contentRef ? null : layer.contentRef)}
+                  onDiscarded={() => {
+                    setSelected(null);
+                    void reload();
+                  }}
+                />
+              ))}
+            </ul>
+          )}
         </section>
       ))}
     </div>
@@ -200,7 +244,7 @@ function DoseActions({
       setWarnings(r.warnings);
       onChanged(r.series_id);
     } catch (e) {
-      api.commands.setError(t('{what}失敗：{msg}', { what, msg: e instanceof Error ? e.message : String(e) }));
+      api.commands.setError(t('{what}失敗：{msg}', { what, msg: backendMessage(e) }));
     } finally {
       setBusy(false);
     }
@@ -220,7 +264,7 @@ function DoseActions({
       await http.deleteJson(`${base}/${encodeURIComponent(result.series_id)}`);
       onChanged(null);
     } catch (e) {
-      api.commands.setError(t('丟棄失敗：{msg}', { msg: e instanceof Error ? e.message : String(e) }));
+      api.commands.setError(t('丟棄失敗：{msg}', { msg: backendMessage(e) }));
     }
   };
   const openSave = (): void => {
@@ -290,6 +334,7 @@ function DoseActions({
           {busy ? t('計算中…') : t('產生')}
         </button>
       </div>
+      <GammaForm api={api} reference={a} sources={sources} onDone={(id) => onChanged(id)} />
       {warnings.length > 0 && (
         <ul className="warning small">
           {warnings.map((w) => (

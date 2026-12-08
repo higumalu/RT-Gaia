@@ -100,6 +100,14 @@ class Session:
         r = self._client.put(path, json=payload or {}, headers=self._headers)
         return self._unwrap(r)
 
+    def _patch(self, path: str, payload: dict[str, Any] | None = None) -> Any:
+        r = self._client.patch(path, json=payload or {}, headers=self._headers)
+        return self._unwrap(r)
+
+    def _delete(self, path: str) -> Any:
+        r = self._client.delete(path, headers=self._headers)
+        return None if r.status_code == 204 else self._unwrap(r)
+
     # ── 身分 ────────────────────────────────────────────────────────
 
     def set_bearer(self, token: str | None) -> None:

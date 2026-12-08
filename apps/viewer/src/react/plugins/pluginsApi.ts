@@ -2,7 +2,7 @@
  * Plugin 登錄 API（後端 `routes_plugins.py`）。純 fetch 與 wire 型別；純邏輯在 `model.ts`。
  */
 
-export type PluginStatus = 'active' | 'disabled' | 'failed' | 'version-mismatch' | 'license';
+export type PluginStatus = 'active' | 'disabled' | 'failed' | 'version-mismatch' | 'license' | 'quarantined';
 
 export interface PluginSoup {
   readonly name: string;
@@ -34,6 +34,10 @@ export interface PluginRow {
   readonly created_at?: string;
   readonly last_seen_at?: string | null;
   readonly health_failures?: number;
+  /** admin 額外核可的結果檔來源（`http(s)://host:port`）；endpoint 自己的與 manifest 宣告的另計。 */
+  readonly artifact_origins?: string[];
+  /** 實際生效的來源（endpoint ∪ manifest ∪ admin）。 */
+  readonly effective_artifact_origins?: string[];
 }
 
 export interface RegisterBody {
@@ -65,7 +69,7 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 export const pluginsApi = {
   list: (): Promise<PluginRow[]> => call('/plugins'),
   register: (body: RegisterBody): Promise<PluginRow> => call('/plugins', json('POST', body)),
-  update: (id: string, patch: Partial<RegisterBody> & { enabled?: boolean }): Promise<PluginRow> =>
+  update: (id: string, patch: Partial<RegisterBody> & { enabled?: boolean; artifact_origins?: string[] }): Promise<PluginRow> =>
     call(`/plugins/${encodeURIComponent(id)}`, json('PATCH', patch)),
   remove: (id: string): Promise<void> => call(`/plugins/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   refresh: (id: string): Promise<PluginRow> => call(`/plugins/${encodeURIComponent(id)}/refresh`, { method: 'POST' }),

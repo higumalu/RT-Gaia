@@ -105,6 +105,20 @@ export interface ToolContext {
   isEditable(layerId: string): boolean;
   /** 目前選取的結構（筆刷作用對象）。 */
   activeStructureId(): string | null;
+  /**
+   * 結構在這個瀏覽器裡的 mask 修訂號：每次本地改動都變大（筆刷、undo／redo、重新抓、別人改了推過來）；沒載入 → null。
+   * 工具用它判斷「我上次寫完之後有沒有別的東西改過這個結構」（例：互動式分割要不要從目前的輪廓重新起始）。
+   * 沒給（舊測試假物件）＝ 不支援。SDK 0.1.2 起。
+   */
+  maskRevision?(structureId: string, frameIndex: number | null): number | null;
+  /**
+   * 結構目前的本地 mask（唯讀複本）：有內容的外框區塊，`voxels` 以 `(k, j, i)` 排列、跟 `VoxelPatch` 一樣；
+   * 沒載入 → null。座標是結構所屬 FoR 的 MaskGrid（`maskGridFor`）。SDK 0.1.2 起。
+   */
+  readMask?(
+    structureId: string,
+    frameIndex: number | null,
+  ): { offsetIjk: [number, number, number]; sizeIjk: [number, number, number]; voxels: Uint8Array; revision: number } | null;
   /** 這個 layer 目前在哪一個相位（靜態 null）；編輯寫進那個相位的 mask。沒給（舊測試假物件）＝ 相位 0。 */
   frameOf?(layer: Pick<Layer, 'temporalGroupId'>): number | null;
   /** 工具沒有作用時告訴使用者為什麼（提示列）。沒給（舊測試假物件）＝ 不提示。 */

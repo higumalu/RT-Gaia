@@ -480,6 +480,7 @@ async def merge_structures(
                 status="under_review",
                 tg263_code=src.tg263_code,
                 interpreted_type=src.interpreted_type,
+                density_override=src.density_override,
                 default_visible=True,
                 temporal_group_id=src.temporal_group_id,
                 frame_index=src.frame_index,

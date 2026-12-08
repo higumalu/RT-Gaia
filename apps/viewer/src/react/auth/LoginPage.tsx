@@ -122,7 +122,7 @@ export function LoginPage(props: { onLoggedIn: () => void }): React.JSX.Element 
         <button type="submit" className="primary" disabled={busy || problems.length > 0 || status === null}>
           {busy ? t('請稍候…') : bootstrap ? t('建立並登入') : t('登入')}
         </button>
-        <p className="muted small">{bootstrap ? t('這個帳號之後可以建立其他使用者並指定角色。') : t('請使用管理者提供的帳號登入。連續錯 5 次會鎖 15 分鐘。')}</p>
+        <p className="muted small">{bootstrap ? t('這個帳號之後可以建立其他使用者並指定角色。') : t('請使用管理者提供的帳號登入。連續錯 {max_failures} 次會鎖 {lockout_minutes} 分鐘。', { max_failures: status?.password_policy?.max_failures ?? 5, lockout_minutes: status?.password_policy?.lockout_minutes ?? 15 })}</p>
       </form>
     </div>
   );

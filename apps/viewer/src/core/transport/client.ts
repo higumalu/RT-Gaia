@@ -90,6 +90,57 @@ export interface StructureEntry {
   frameCount: number;
   /** RTSTRUCT 的 RTROIInterpretedType（`EXTERNAL`＝BODY 這類；fill 只給 outline）；舊後端沒有。 */
   interpretedType?: string | null;
+  /** 密度覆寫（TPS 的 ROI 物理性質或使用者設的）；劑量計算照它改材質。 */
+  densityOverride?: DensityOverride | null;
+  /** agent 畫的（哪一次執行、哪個 agent；人改過 `humanEdited`）；人畫的或匯入的 null。 */
+  agent?: AgentMark | null;
+}
+
+export interface AgentMark {
+  readonly runId: string | null;
+  readonly label: string;
+  readonly at: string;
+  readonly humanEdited: boolean;
+  readonly editedBy: string | null;
+  /** 人畫的（或匯入的）結構被 agent 改過（不是 agent 畫的）。 */
+  readonly agentEdited: boolean;
+}
+
+function agentMarkOf(raw: unknown): AgentMark | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  return {
+    runId: typeof o['run_id'] === 'string' ? o['run_id'] : null,
+    label: typeof o['label'] === 'string' ? o['label'] : 'Agent',
+    at: typeof o['at'] === 'string' ? o['at'] : '',
+    humanEdited: o['human_edited'] === true,
+    editedBy: typeof o['edited_by'] === 'string' ? o['edited_by'] : null,
+    agentEdited: o['agent_edited'] === true,
+  };
+}
+
+export type DensityProperty = 'REL_ELEC_DENSITY' | 'MASS_DENSITY' | 'REL_MASS_DENSITY' | 'MATERIAL';
+export interface DensityOverrideInput {
+  readonly property: DensityProperty;
+  /** 密度（`MATERIAL` 時是 g/cm³）。 */
+  readonly value: number;
+  /** 材料覆寫的材料代號（`IMPLANT_MATERIALS`）。 */
+  readonly material?: string;
+}
+export interface DensityOverride extends DensityOverrideInput {
+  /** `rtstruct` ＝ 來源 RTSTRUCT（TPS 指定）、`user` ＝ 在這裡設的。 */
+  readonly source: 'rtstruct' | 'user' | 'device';
+}
+
+function densityOverrideOf(raw: unknown): DensityOverride | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const p = typeof o['property'] === 'string' ? o['property'] : '';
+  const v = Number(o['value']);
+  if ((p !== 'REL_ELEC_DENSITY' && p !== 'MASS_DENSITY' && p !== 'REL_MASS_DENSITY' && p !== 'MATERIAL') || !(v > 0)) return null;
+  const source = o['source'] === 'user' ? 'user' : o['source'] === 'device' ? 'device' : 'rtstruct';
+  if (p === 'MATERIAL') return typeof o['material'] === 'string' ? { property: p, value: v, material: o['material'], source } : null;
+  return { property: p, value: v, source };
 }
 
 export class TransportClient implements TransportLike {
@@ -320,6 +371,8 @@ export class TransportClient implements TransportLike {
       temporalGroupId: (e.temporal_group_id as string | null) ?? null,
       frameCount: Number(e.frame_count ?? 1),
       interpretedType: typeof e.interpreted_type === 'string' ? e.interpreted_type : null,
+      densityOverride: densityOverrideOf(e.density_override),
+      agent: agentMarkOf(e.agent),
     }));
   }
 
@@ -433,6 +486,8 @@ export class TransportClient implements TransportLike {
     movingSeriesId: string;
     applyToFrameGroup?: boolean;
     description?: string;
+    /** `auto`：自動配準的結果（後端標 `registration.source='auto'`）；預設手動。 */
+    source?: 'auto' | 'manual';
   }): Promise<{ transformId: string }> {
     const body = await this.json<{ transform_id: string }>('/transforms', {
       method: 'POST',
@@ -444,6 +499,7 @@ export class TransportClient implements TransportLike {
         moving_series_id: args.movingSeriesId,
         apply_to_frame_group: args.applyToFrameGroup ?? false,
         ...(args.description !== undefined ? { description: args.description } : {}),
+        ...(args.source !== undefined ? { source: args.source } : {}),
       }),
     });
     return { transformId: body.transform_id };
@@ -508,7 +564,7 @@ export class TransportClient implements TransportLike {
     };
   }
 
-  async updateStructure(structureId: string, patch: { name?: string; colorRgb?: [number, number, number]; tg263Code?: string | null }): Promise<void> {
+  async updateStructure(structureId: string, patch: { name?: string; colorRgb?: [number, number, number]; tg263Code?: string | null; densityOverride?: DensityOverrideInput | null }): Promise<void> {
     await this.json(`/structures/${encodeURIComponent(structureId)}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -516,6 +572,7 @@ export class TransportClient implements TransportLike {
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(patch.colorRgb !== undefined ? { color_rgb: patch.colorRgb } : {}),
         ...(patch.tg263Code !== undefined ? { tg263_code: patch.tg263Code } : {}),
+        ...(patch.densityOverride !== undefined ? { density_override: patch.densityOverride } : {}),
       }),
     });
   }

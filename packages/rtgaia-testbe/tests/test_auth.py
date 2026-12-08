@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import os
+import time
 
 import numpy as np
 import pytest
-from rtgaia_core.auth import make_token, parse_token
+from rtgaia_core.auth import make_token, parse_token, required_role_for
 from rtgaia_server.db.migrate import downgrade_base, upgrade_to_head
 from rtgaia_testbe import Session
 from synth_dicom import SynthCase, write_synth_case
@@ -136,6 +137,54 @@ def test_bootstrap_login_roles_and_lockout(db_url: str, synth: SynthCase) -> Non
         )
 
 
+def test_plugin_use_and_node_service_call_role_rules() -> None:
+    """plugin 的 run／取消／KV 在中介層只要求登入（門檻是 manifest 的 `required_role`，由路由判，可以是 viewer）；
+    管理（登錄、改、刪、refresh）仍是 admin。DICOM 節點的 service-call 跟 send 一樣是使用（contourer），不是設定。"""
+    assert required_role_for("POST", "/api/v1/plugins/p1/run") == "viewer"
+    assert required_role_for("DELETE", "/api/v1/plugins/p1/jobs/j1") == "viewer"
+    assert required_role_for("PUT", "/api/v1/plugins/p1/kv/user/x") == "viewer"
+    for method, path in (("POST", "/api/v1/plugins"), ("PATCH", "/api/v1/plugins/p1"), ("DELETE", "/api/v1/plugins/p1"),
+                         ("POST", "/api/v1/plugins/p1/refresh")):  # fmt: skip
+        assert required_role_for(method, path) == "admin", path
+    assert required_role_for("POST", "/api/v1/plugins/p1/jobs/j1/done") is None  # 回呼：job token
+    assert required_role_for("POST", "/api/v1/dimse/nodes/n1/service-call") == "contourer"
+    assert required_role_for("POST", "/api/v1/dimse/nodes/n1/send") == "contourer"
+    assert required_role_for("PATCH", "/api/v1/dimse/nodes/n1") == "admin"
+
+
+def test_cors_preflight_skips_auth_and_logins_are_audited(db_url: str, synth: SynthCase) -> None:
+    """跨來源的 preflight 不帶 cookie：CORS 在最外層直接回，不經身分驗證；401 也帶 CORS 標頭（瀏覽器才讀得到）。
+    登入成功、失敗、登出都寫稽核（一般寫入的中介層排除了 auth 路徑）。"""
+    origin = {"Origin": "http://elsewhere.example:5173"}
+    with Session(library_root=str(synth.root), db_url=db_url) as s:
+        client = s._client
+        r = client.options(
+            "/api/v1/catalog/patients",
+            headers={**origin, "Access-Control-Request-Method": "POST",
+                     "Access-Control-Request-Headers": "content-type"},  # fmt: skip
+        )
+        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
+        r = client.get("/api/v1/catalog/patients", headers=origin)
+        assert r.status_code == 401 and r.headers["access-control-allow-origin"] == "*"
+
+        client.post("/api/v1/auth/bootstrap", json={"username": "admin", "password": "correct-horse-battery"})
+        client.post("/api/v1/auth/users", json={"username": "tech1", "password": "correct-horse-battery",
+                                                "role": "contourer"})  # fmt: skip
+        client.post("/api/v1/auth/logout")
+        assert client.post("/api/v1/auth/login", json={"username": "tech1", "password": "nope"}).status_code == 401
+        assert client.post("/api/v1/auth/login", json={"username": "ghost", "password": "nope"}).status_code == 401
+        r = client.post("/api/v1/auth/login", json={"username": "admin", "password": "correct-horse-battery"})
+        assert r.status_code == 200
+        audit = client.get("/api/v1/audit", params={"limit": 50}).json()
+        events = [(e["user"], e["action"], e["status"]) for e in audit]
+        assert ("admin", "auth.logout", 200) in events
+        assert ("tech1", "auth.login_failed", 401) in events and ("ghost", "auth.login_failed", 401) in events
+        assert ("admin", "auth.login", 200) in events
+        failed = next(e for e in client.get("/api/v1/audit", params={"user": "tech1"}).json()
+                      if e["action"] == "auth.login_failed")  # fmt: skip
+        assert failed["detail"] == {"reason": "bad_password"}  # 只記原因，不記打了什麼
+
+
 def test_roles_gate_writes_reviews_and_admin(db_url: str, synth: SynthCase) -> None:
     with Session(library_root=str(synth.root), db_url=db_url) as admin:
         admin.bootstrap("admin", "correct-horse-battery")
@@ -241,3 +290,34 @@ def test_two_users_same_case_two_sessions_and_case_wide_push(db_url: str, synth:
         # b 的 client_seq 水位獨立於 a（client_id 不同）
         sid_b = b.claim(imported)  # b 有自己的工作集；a 的結構對 b 唯讀
         b.edit(sid_b, offset_ijk=(0, 0, 0), array=np.zeros((2, 2, 2), dtype=np.uint8), client_seq=1, client_id="b-tab")
+
+
+def test_viewers_see_neither_the_audit_log_nor_others_jobs(db_url: str, synth: SynthCase) -> None:
+    """檢視者不看稽核紀錄；工作清單、工作狀態與下載只有自己送的（別人的匯出看不到、拿不到）。"""
+    assert required_role_for("GET", "/api/v1/audit") == "contourer"
+    assert required_role_for("GET", "/api/v1/audit/status") == "contourer"
+    with Session(library_root=str(synth.root), db_url=db_url) as admin:
+        admin.bootstrap("admin", "correct-horse-battery")
+        for u, role in (("viewer1", "viewer"), ("tech1", "contourer")):
+            admin.create_user(u, "correct-horse-battery", role)
+        viewer, tech = (Session(client=admin._client) for _ in range(2))
+        viewer.login("viewer1", "correct-horse-battery")
+        tech.login("tech1", "correct-horse-battery")
+        tech.load_case(_selection(synth))
+        job = tech._post(f"/api/v1/studies/{tech.study_id}/export", {"format": "rtstruct"})
+        for _ in range(600):
+            done = tech._get(f"/api/v1/jobs/{job['job_id']}")
+            if done["status"] in ("done", "failed"):
+                break
+            time.sleep(0.05)
+        assert done["status"] == "done", done
+        assert job["job_id"] in {j["job_id"] for j in tech._get("/api/v1/jobs")}
+        assert tech._client.get(done["download_url"], headers=tech._headers).status_code == 200
+        assert tech._client.get("/api/v1/audit", headers=tech._headers).status_code == 200
+
+        viewer.load_case(_selection(synth))
+        assert job["job_id"] not in {j["job_id"] for j in viewer._get("/api/v1/jobs")}
+        for path in (f"/api/v1/jobs/{job['job_id']}", done["download_url"]):
+            assert viewer._client.get(path, headers=viewer._headers).status_code == 404, path
+        for path in ("/api/v1/audit", "/api/v1/audit/status"):
+            assert viewer._client.get(path, headers=viewer._headers).status_code == 403, path

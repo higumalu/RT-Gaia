@@ -6,7 +6,7 @@
  * * 同字不同義用 `ctx`：`t('開啟', { ctx: '病例' })` 查 `病例|開啟`，查不到再查 `開啟`。
  * * 英文複數：字典的值可以是函式 `(p) => …`。
  * * 不加套件（商品化要追 SOUP／授權，這點需求不值得一個相依）。
- * * 語言：`?lang=en` ＞ localStorage（`rtgaia.lang`）＞ 預設英文。`setLang` 通知訂閱者；React 端 App 以 `useLang()` 訂閱，
+ * * 語言：`?lang=en` ＞ localStorage（`rtgaia.lang`，有帳號時跟著帳號偏好）＞ 瀏覽器語言（`navigator.languages` 依序第一個 zh／en）＞ 預設英文。`setLang` 通知訂閱者；React 端 App 以 `useLang()` 訂閱，
  *   整棵樹重畫（專案沒有 `React.memo`，一次重畫就全到）。
  * * **不翻**：DICOM 內容（病人、結構名稱、StructureSetLabel、序列描述）、使用者輸入、LPS／HU／Gy／mm 等單位。
  */
@@ -17,7 +17,7 @@ export type Lang = 'zh-TW' | 'en';
 export const LANGS: readonly Lang[] = ['zh-TW', 'en'];
 export const LANG_LABEL: Readonly<Record<Lang, string>> = { 'zh-TW': '中文', en: 'English' };
 export const LANG_STORAGE_KEY = 'rtgaia.lang';
-/** 沒有 `?lang=`、也沒選過語言時用的。`index.html` 的開機字樣跟著同一個規則。 */
+/** 沒有 `?lang=`、沒選過語言、瀏覽器語言也不是中英文時用的。`index.html` 的開機字樣跟著同一個規則。 */
 export const DEFAULT_LANG: Lang = 'en';
 
 export type MessageParams = Readonly<Record<string, string | number | null | undefined>> & { readonly ctx?: string };
@@ -49,10 +49,25 @@ function detectLang(): Lang {
     if (q === 'en' || q === 'zh-TW') return q;
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_STORAGE_KEY) : null;
     if (saved === 'en' || saved === 'zh-TW') return saved;
+    const browser = typeof navigator !== 'undefined' ? langFromBrowser(navigator.languages ?? [navigator.language]) : null;
+    if (browser) return browser;
   } catch {
     /* 私密視窗、沒有 DOM（測試） */
   }
   return DEFAULT_LANG;
+}
+
+/**
+ * 瀏覽器的偏好語言（依序）→ 第一個我們有的：`zh…`（含簡中：繁中比英文好讀）→ 繁中、`en…` → 英文；都沒有 → null。
+ * 跟後端 `lang_from_header` 同一條規則。
+ */
+export function langFromBrowser(languages: readonly string[]): Lang | null {
+  for (const raw of languages) {
+    const tag = String(raw).toLowerCase();
+    if (tag === 'zh' || tag.startsWith('zh-')) return 'zh-TW';
+    if (tag === 'en' || tag.startsWith('en-')) return 'en';
+  }
+  return null;
 }
 
 /** 加一批譯文（核心、模組、plugin 都可以；後加的覆蓋先加的）。 */

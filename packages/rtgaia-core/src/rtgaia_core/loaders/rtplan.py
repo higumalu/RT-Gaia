@@ -16,7 +16,8 @@
 
 `technique`：`gamma_knife`（Elekta GammaPlan／Leksell：每個「射束」其實是一個 shot —— 192 個鈷 60 源聚焦在一點，
 沒有機架、准直器、MLC，畫成直線加速器的射束和 BEV 是錯的；VS-SEG 實測 11 個 shots 被畫成 11 道射束）或
-`external_beam`（其餘）。判斷看 RTPLAN 的 Manufacturer／ManufacturerModelName（`GammaPlan`、`Leksell`）或
+`brachy`（近接治療：沒有射束，射源、通道、停留點與時間放在 `brachy`，見 `brachy_summary`）或
+`external_beam`（其餘）。Gamma Knife 的判斷看 RTPLAN 的 Manufacturer／ManufacturerModelName（`GammaPlan`、`Leksell`）或
 治療機名稱（Perfexion `PFX`、`ICON`、`Esprit`）。
 """
 
@@ -28,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import pydicom
+from pydicom.dataset import Dataset
 
 ISO_MERGE_MM = 0.01
 
@@ -36,11 +38,15 @@ _GAMMA_KNIFE_MACHINE = re.compile(r"^(PFX|PERFEXION|ICON|ESPRIT|LGK)\b", re.IGNO
 
 
 def plan_technique(ds: Any) -> str:
-    """`gamma_knife` 或 `external_beam`（見模組說明）。"""
+    """`gamma_knife`、`proton_pbs`（RT Ion Plan）、`brachy`（近接治療）或 `external_beam`（見模組說明）。"""
+    if ds.get("IonBeamSequence"):
+        return "proton_pbs"
+    if ds.get("ApplicationSetupSequence") or _s(ds.get("BrachyTreatmentType")):
+        return "brachy"
     text = " ".join(_s(ds.get(k)) for k in ("Manufacturer", "ManufacturerModelName"))
     if _GAMMA_KNIFE_TEXT.search(text):
         return "gamma_knife"
-    machines = [_s(b.get("TreatmentMachineName")) for b in ds.get("BeamSequence") or []]
+    machines = [_s(b.get("TreatmentMachineName")) for b in _beams_of(ds)]
     if machines and all(_GAMMA_KNIFE_MACHINE.match(m) for m in machines):
         return "gamma_knife"
     return "external_beam"
@@ -66,6 +72,8 @@ class PlanHeader:
     label: str
     name: str
     path: str
+    sop_class_uid: str = ""
+    """RT Plan 或 RT Ion Plan（劑量存回 RTDOSE 時 Referenced SOP Class 要照寫）。"""
 
 
 def read_plan_header(path: str | Path) -> PlanHeader:
@@ -77,11 +85,51 @@ def read_plan_header(path: str | Path) -> PlanHeader:
         label=_s(ds.get("RTPlanLabel")),
         name=_s(ds.get("RTPlanName")),
         path=str(path),
+        sop_class_uid=_s(ds.get("SOPClassUID")),
     )
 
 
+def _beams_of(ds: Any) -> list[Any]:
+    """射束：光子／電子的 BeamSequence，或 RT Ion Plan 的 IonBeamSequence。"""
+    return list(ds.get("BeamSequence") or ds.get("IonBeamSequence") or [])
+
+
+def _cps_of(b: Any) -> list[Any]:
+    return list(b.get("ControlPointSequence") or b.get("IonControlPointSequence") or [])
+
+
+def _floats(v: Any) -> list[float]:
+    if v is None:
+        return []
+    if isinstance(v, (int, float)):
+        return [float(v)]
+    return [float(x) for x in v]
+
+
+def _ion_summary(b: Any, cps: list[Any]) -> dict[str, Any]:
+    """質子 PBS 射束：能量層、spot 數、能量範圍、range shifter、snout（計畫面板的射束表）。"""
+    energies: list[float] = []
+    spots = 0
+    energy = None
+    for cp in cps:
+        if "NominalBeamEnergy" in cp:
+            energy = _f(cp.NominalBeamEnergy)
+        w = _floats(cp.get("ScanSpotMetersetWeights"))
+        if any(x > 0 for x in w) and energy is not None:
+            energies.append(energy)
+            spots += sum(1 for x in w if x > 0)
+    return {
+        "layers": len(energies),
+        "spots": spots,
+        "energy_range_mev": [min(energies), max(energies)] if energies else None,
+        "range_shifters": [_s(r.get("RangeShifterID")) for r in b.get("RangeShifterSequence") or []],
+        "snout_id": next((_s(x.get("SnoutID")) for x in b.get("SnoutSequence") or []), ""),
+        "scan_mode": _s(b.get("ScanMode")),
+    }
+
+
 def _beam(b: Any, meterset: dict[int, float | None], energy_unit: str) -> dict[str, Any]:
-    cps = list(b.get("ControlPointSequence") or [])
+    cps = _cps_of(b)
 
     def first(attr: str) -> Any:
         """第一個有這個欄位的 control point（後面的 CP 只寫有變的欄位）。"""
@@ -131,6 +179,9 @@ def _beam(b: Any, meterset: dict[int, float | None], energy_unit: str) -> dict[s
             {"type": _s(d.get("RTBeamLimitingDeviceType")), "pairs": int(d.get("NumberOfLeafJawPairs") or 0)}
             for d in (b.get("BeamLimitingDeviceSequence") or [])
         ],
+        "applicator_id": _s((b.get("ApplicatorSequence") or [Dataset()])[0].get("ApplicatorID")) or None,
+        "blocks": int(b.get("NumberOfBlocks") or 0),
+        **({"ion": _ion_summary(b, cps)} if b.get("IonControlPointSequence") else {}),
     }
 
 
@@ -162,7 +213,7 @@ def read_plan_beams(path: str | Path) -> dict[str, Any]:
     technique = plan_technique(ds)
     beams = [
         _beam(b, meterset, "MV" if _s(b.get("RadiationType")) in ("PHOTON", "") else "MeV")
-        for b in ds.get("BeamSequence") or []
+        for b in _beams_of(ds)
     ]
     for b in beams:
         # 射束在劑量參考點的劑量（Gy；Gamma Knife ＝ 這個 shot 在處方點的貢獻）
@@ -189,7 +240,9 @@ def read_plan_beams(path: str | Path) -> dict[str, Any]:
             hit["beam_numbers"].append(b["number"])
     machines = sorted({(b["machine_name"], b["manufacturer"], b["model"]) for b in beams if b["machine_name"]})
     prescriptions = [_f(r.get("TargetPrescriptionDose")) for r in ds.get("DoseReferenceSequence") or []]
+    extra = {"brachy": brachy_summary(path)} if technique == "brachy" else {}
     return {
+        **extra,
         "label": _s(ds.get("RTPlanLabel")),
         "name": _s(ds.get("RTPlanName")),
         "frame_of_reference_uid": _s(ds.get("FrameOfReferenceUID")),
@@ -205,6 +258,29 @@ def read_plan_beams(path: str | Path) -> dict[str, Any]:
         "beams": beams,
         "isocenters": isocenters,
     }
+
+
+def brachy_summary(path: str | Path) -> dict[str, Any]:
+    """近接治療計畫給計畫面板的內容：射源、每個通道的停留點（RTPLAN 的 FoR，mm）與時間（秒，一個分次）、路徑。
+    讀不進來（不支援）也回，原因放 `problems`（面板照樣顯示讀得到的部分）。"""
+    from rtgaia_dosecalc.brachy.brachy_plan import read_brachy_plan
+
+    plan, problems = read_brachy_plan(path)
+    if plan is None:
+        return {"supported": False, "problems": problems, "sources": [], "channels": []}
+    return {
+        "supported": True, "problems": [], "treatment_type": plan.treatment_type, "technique": plan.technique,
+        "fractions": plan.fractions, "plan_datetime": plan.plan_datetime, "warnings": plan.warnings,
+        "conventions": plan.conventions, "total_time_s": round(plan.total_time_s, 3),
+        "sources": [{"number": x.number, "isotope": x.isotope, "model": x.model_id, "manufacturer": x.manufacturer,
+                     "air_kerma_rate_u": x.air_kerma_rate, "reference_datetime": x.reference_datetime,
+                     "half_life_days": x.half_life_days} for x in plan.sources],
+        "channels": [{"number": c.number, "setup_number": c.setup_number, "source_number": c.source_number,
+                      "applicator": c.applicator, "applicator_type": c.applicator_type, "step_mm": c.step_mm,
+                      "time_s": round(sum(d.time_s for d in c.dwells), 3), "pulses": c.pulses,
+                      "dwells": [{"position_mm": d.position_mm, "time_s": round(d.time_s, 3)} for d in c.dwells],
+                      "path_mm": c.path_mm} for c in plan.channels],
+    }  # fmt: skip
 
 
 def _gamma_knife_shots(beams: list[dict[str, Any]]) -> None:
@@ -253,7 +329,7 @@ def read_beam_control_points(path: str | Path, beam_number: int) -> dict[str, An
     beam = next(
         (
             b
-            for b in ds.get("BeamSequence") or []
+            for b in _beams_of(ds)
             if b.get("BeamNumber") is not None and int(b.BeamNumber) == beam_number
         ),
         None,
@@ -288,9 +364,12 @@ def read_beam_control_points(path: str | Path, beam_number: int) -> dict[str, An
         "gantry_pitch_deg": None,
         "jaws": {"x": None, "y": None},
         "mlc": {},
+        "energy": None,
     }
     cps: list[dict[str, Any]] = []
-    for i, cp in enumerate(beam.get("ControlPointSequence") or []):
+    for i, cp in enumerate(_cps_of(beam)):
+        if "NominalBeamEnergy" in cp:
+            state["energy"] = _f(cp.NominalBeamEnergy)
         if "GantryAngle" in cp:
             state["gantry_deg"] = _f(cp.GantryAngle)
         if "BeamLimitingDeviceAngle" in cp:
@@ -341,6 +420,7 @@ def read_beam_control_points(path: str | Path, beam_number: int) -> dict[str, An
                 "gantry_pitch_deg": state["gantry_pitch_deg"],
                 "jaws": dict(state["jaws"]),
                 "mlc": dict(state["mlc"]),
+                **(_ion_cp(cp, state["energy"]) if "IonControlPointSequence" in beam else {}),
             }
         )
     for prev, cur in zip(cps, cps[1:], strict=False):
@@ -352,7 +432,7 @@ def read_beam_control_points(path: str | Path, beam_number: int) -> dict[str, An
         cps[0]["delta_mu"] = 0.0 if cps[0]["mu"] is not None else None
         cps[0]["mu_per_deg"] = None
     direction = "NONE"
-    first = (beam.get("ControlPointSequence") or [None])[0]
+    first = (_cps_of(beam) or [None])[0]
     if first is not None and "GantryRotationDirection" in first:
         direction = _s(first.GantryRotationDirection) or "NONE"
     return {
@@ -365,9 +445,44 @@ def read_beam_control_points(path: str | Path, beam_number: int) -> dict[str, An
         "is_treatment": (_s(beam.get("TreatmentDeliveryType")) or "TREATMENT") == "TREATMENT",
         "meterset": meterset,
         "meterset_unit": _s(beam.get("PrimaryDosimeterUnit")) or "MU",
-        "sad_mm": _f(beam.get("SourceAxisDistance")),
+        "sad_mm": _f(beam.get("SourceAxisDistance")) or _virtual_sad(beam),
         "gantry_direction": direction,
         "final_weight": final,
         "devices": devices,
         "control_points": cps,
+        **_accessories(beam),
     }
+
+
+def _ion_cp(cp: Any, energy: float | None) -> dict[str, Any]:
+    """質子 PBS 的控制點：能量與這一點的 spot map（BEV 畫點，大小 ∝ 權重；一對控制點的第二點沒有權重）。"""
+    xy = _floats(cp.get("ScanSpotPositionMap"))
+    w = _floats(cp.get("ScanSpotMetersetWeights"))
+    spots = ({"xy": [[xy[2 * k], xy[2 * k + 1]] for k in range(len(w))], "weights": w}
+             if w and len(xy) == 2 * len(w) and any(x > 0 for x in w) else None)  # fmt: skip
+    return {"energy_mev": energy, "spots": spots, "paintings": int(cp.get("NumberOfPaintings") or 1)
+            if "NumberOfPaintings" in cp else None}  # fmt: skip
+
+
+def _virtual_sad(beam: Any) -> float | None:
+    v = _floats(beam.get("VirtualSourceAxisDistances"))
+    return float(sum(v) / len(v)) if v else None
+
+
+def _accessories(beam: Any) -> dict[str, Any]:
+    """電子射束的施源器與擋塊（BEV 畫 cutout 輪廓與施源器開口；等中心平面的 BLD mm）。"""
+    from rtgaia_dosecalc.from_rtplan import applicator_of
+
+    apps = list(beam.get("ApplicatorSequence") or [])
+    blocks = []
+    for k in beam.get("BlockSequence") or []:
+        data = [float(v) for v in k.get("BlockData") or []]
+        if len(data) < 6 or len(data) % 2:
+            continue
+        blocks.append({
+            "type": _s(k.get("BlockType")),
+            "material_id": _s(k.get("MaterialID")),
+            "thickness_mm": _f(k.get("BlockThickness")),
+            "points": [[data[2 * i], data[2 * i + 1]] for i in range(len(data) // 2)],
+        })  # fmt: skip
+    return {"applicator": applicator_of(apps[0]) if apps else None, "blocks": blocks}

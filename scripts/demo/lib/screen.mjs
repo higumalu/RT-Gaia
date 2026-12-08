@@ -7,7 +7,7 @@
  *   const rec = s.record('out.mp4'); … rec.cue('Open a case'); … await rec.stop();
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +56,13 @@ export async function openScreen({ url, token = null, width = 1920, height = 108
   const env = { ...process.env, DISPLAY: display };
   // ── Chrome（有畫面、kiosk、沒有任何瀏覽器外框）──
   const profile = mkdtempSync(join(tmpdir(), 'rtgaia-demo-chrome-'));
+  // 中文介面時 Chrome 會跳「翻譯這個網頁」的泡泡（新版不理 --disable-translate）：設定檔裡關掉翻譯
+  // 在登入頁打帳密後會跳「儲存密碼」的泡泡（蓋住畫面左上）：密碼管理員也關掉
+  mkdirSync(join(profile, 'Default'), { recursive: true });
+  writeFileSync(
+    join(profile, 'Default', 'Preferences'),
+    JSON.stringify({ translate: { enabled: false }, translate_blocked_languages: ['zh-TW', 'zh', 'en'], credentials_enable_service: false, profile: { password_manager_enabled: false } }),
+  );
   process.on('exit', () => {
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
@@ -197,7 +204,8 @@ export async function openScreen({ url, token = null, width = 1920, height = 108
     }
   };
   const type = async (text, { delay = 70 } = {}) => {
-    xdo('type', '--delay', delay, text);
+    // `--`：負數（「-150」）不會被當成選項
+    xdo('type', '--delay', delay, '--', text);
     await sleep(100);
   };
   const key = async (...keys) => {
@@ -266,9 +274,9 @@ export async function openScreen({ url, token = null, width = 1920, height = 108
         if (last && last.end === null) last.end = t;
         if (text !== null) cues.push({ start: t, end: null, text });
       },
-      /** 標一個片段（短片剪輯用）。 */
-      mark(name, edge) {
-        cues.push({ mark: name, edge, t: (Date.now() - t0) / 1000 });
+      /** 標一個片段（短片剪輯用）。`extra`：例如加速段的倍數 `{ speed: 20 }`。 */
+      mark(name, edge, extra = {}) {
+        cues.push({ mark: name, edge, t: (Date.now() - t0) / 1000, ...extra });
       },
       async stop(cueFile) {
         this.cue(null);

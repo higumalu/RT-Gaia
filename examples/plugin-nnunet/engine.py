@@ -4,8 +4,9 @@
 `predict(in_nifti, out_dir, roi_subset, progress)` 回 labelmap 路徑。
 輸出**必須**回到輸入網格（宿主 B3）；TotalSegmentator 會自己採回原解析度，這裡再核對一次，不同就以最近鄰採回。
 
-🔴 授權：TotalSegmentator 程式碼 Apache-2.0，**權重 CC BY-NC-SA 4.0（非商業）**——只適合開發與驗證，
-商品化前要換成自己的權重（`RTGAIA_SEG_ENGINE=nnunet`）。manifest 的 `soup` 會把這件事寫出來。
+🔴 授權：TotalSegmentator 程式碼 Apache-2.0；權重看任務 —— 預設的 `total` 上游列為任何用途都可（Apache-2.0），
+其他不少任務要向作者取得授權（非商業免費），`brain_aneurysm` 是 CC BY-NC 4.0。
+manifest 的 `soup` 照 `RTGAIA_TOTALSEG_TASK` 寫出來；換任務前先查上游（README 的 Subtasks 一節）。
 """
 
 from __future__ import annotations
@@ -31,6 +32,16 @@ TOTALSEG_TASK = os.environ.get("RTGAIA_TOTALSEG_TASK", "total")
 NNUNET_DATASET = os.environ.get("RTGAIA_NNUNET_DATASET", "Dataset501_HN_OAR")
 NNUNET_CONFIG = os.environ.get("RTGAIA_NNUNET_CONFIG", "3d_fullres")
 NNUNET_FOLDS = os.environ.get("RTGAIA_NNUNET_FOLDS", "all")
+
+# 上游列為任何用途都可（Apache-2.0）的任務；其他任務在 soup 標成要查授權、可能只限非商業
+TOTALSEG_OPEN_TASKS = {"total"}
+
+
+def totalseg_weights_license(task: str) -> str:
+    if task in TOTALSEG_OPEN_TASKS:
+        return "Apache-2.0"
+    return f"LicenseRef-TotalSegmentator-{task} (check upstream; may require a license, non-commercial only)"
+
 
 # TotalSegmentator 名稱 → TG-263（只列常見 OAR；沒有對應就 None，使用者可在 ROI 面板改名）
 TG263: dict[str, str] = {
@@ -121,6 +132,10 @@ class FakeEngine(Engine):
         progress(60, "fake inference")
         out = sitk.GetImageFromArray(seg)
         out.CopyInformation(img)
+        step = int(os.environ.get("RTGAIA_SEG_FAKE_DOWNSAMPLE", "1") or 1)
+        if step > 1:
+            # 測試用：假裝推論服務回的是自己的粗網格（沒取樣回輸入網格）
+            out = out[::step, ::step, ::step]
         p = out_dir / "seg.nii.gz"
         sitk.WriteImage(out, str(p), useCompression=True)
         return p
@@ -137,11 +152,11 @@ class TotalSegEngine(Engine):
             "url": "https://github.com/wasserth/TotalSegmentator",
         },
         {
-            "name": "TotalSegmentator weights (task total)",
+            "name": f"TotalSegmentator weights (task {TOTALSEG_TASK})",
             "version": "2.x",
-            "license": "CC-BY-NC-SA-4.0",
+            "license": totalseg_weights_license(TOTALSEG_TASK),
             "kind": "model-weights",
-            "url": "https://github.com/wasserth/TotalSegmentator#license",
+            "url": "https://github.com/wasserth/TotalSegmentator#subtasks",
         },
         {"name": "nnunetv2", "version": "2.x", "license": "Apache-2.0", "kind": "library"},
         {"name": "torch", "version": "2.x", "license": "BSD-3-Clause", "kind": "library"},

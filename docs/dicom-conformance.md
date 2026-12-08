@@ -35,6 +35,8 @@ SCP and Verification SCP). It does not provide Query/Retrieve services to other 
 | RT Structure Set Storage | Yes | Yes |
 | RT Dose Storage | Yes | Yes |
 | RT Plan Storage | Yes | Yes |
+| RT Ion Plan Storage | Yes | Yes |
+| RT Ion Beams Treatment Record Storage | Yes | Yes |
 | Spatial Registration Storage | Yes | Yes |
 | Deformable Spatial Registration Storage | Yes | Yes (note 3) |
 | Other storage SOP classes | See section 4.2.1.3.5 | See section 4.2.2.4.1 |
@@ -361,9 +363,11 @@ Behavior:
 | FF00H, FF01H | Pending | The identifier is added to the results. |
 | 0000H | Success | The query ends; the results are displayed. |
 | FE00H | Canceled | Expected after RT-Gaia's own C-CANCEL; the results received so far are displayed. |
-| Any other status | Failure | The query ends; the results received so far (possibly none) are displayed. The status is not shown to the user. |
+| Any other status | Failure | The query ends and the user sees an error with the status code (and its meaning for the common failure statuses); results received so far are not displayed. |
 
-If the association cannot be established, the user sees an error.
+If the association cannot be established, or it ends without a final response, the user sees an error.
+
+The API also accepts a PATIENT-level query (not used by the web interface); it is sent with the Patient Root Q/R Information Model – FIND, because the Study Root model has no PATIENT level.
 
 ###### 4.2.1.3.4 Activity: retrieve
 
@@ -373,9 +377,9 @@ background job with one association. RT-Gaia sends one request per selected stud
 selected series, one after another:
 
 - STUDY level: Query/Retrieve Level `STUDY` and Study Instance UID.
-- SERIES level: Query/Retrieve Level `SERIES` and Series Instance UID. The identifier does not
-  include the Study Instance UID, so remote systems that require the higher-level unique key for
-  series-level retrieval may refuse these requests.
+- SERIES level: Query/Retrieve Level `SERIES`, the Study Instance UID of the study the series was
+  found in, and the Series Instance UID. (An API client that does not pass the study of a series
+  gets an identifier without the Study Instance UID, which some remote systems refuse.)
 
 **C-MOVE**
 
@@ -402,8 +406,10 @@ area. When the association ends, the instances go through the import pipeline (s
 
 | Status | Behavior |
 |---|---|
-| Pending (FF00H) and final responses | RT-Gaia records the Number of Completed and Failed Sub-operations (for C-MOVE also Warning Sub-operations) reported in the responses and shows them in the job result. For C-GET, the job result also shows the number of instances received. |
-| Any final status | The status code itself is not evaluated. A refused or failed request ends the job normally with zero completed sub-operations. |
+| Pending (FF00H) and final responses | RT-Gaia records the Number of Completed and Failed Sub-operations (for C-MOVE also Warning Sub-operations) of each request and shows their sums in the job result, together with each request's final status. For C-GET, the job result also shows the number of instances received. |
+| 0000H | Success. |
+| B000H | Some sub-operations failed: the job succeeds and shows the failed count, unless no sub-operation completed, in which case the job fails. |
+| Any other final status (for example A801H, unknown move destination), or no final response | The job fails and shows the status code. Instances already received with C-GET are still imported. |
 
 If the association cannot be established, the job fails with an error.
 
@@ -478,6 +484,8 @@ the **Unsupported SOP class** setting (section 4.2.2.4.1).
 | RT Structure Set Storage | 1.2.840.10008.5.1.4.1.1.481.3 |
 | RT Dose Storage | 1.2.840.10008.5.1.4.1.1.481.2 |
 | RT Plan Storage | 1.2.840.10008.5.1.4.1.1.481.5 |
+| RT Ion Plan Storage | 1.2.840.10008.5.1.4.1.1.481.8 |
+| RT Ion Beams Treatment Record Storage | 1.2.840.10008.5.1.4.1.1.481.9 |
 | Spatial Registration Storage | 1.2.840.10008.5.1.4.1.1.66.1 |
 | Deformable Spatial Registration Storage | 1.2.840.10008.5.1.4.1.1.66.3 |
 
@@ -725,8 +733,9 @@ Profile.
 #### 8.1.1 Created SOP instances
 
 RT-Gaia creates RT Structure Set instances (export of structures) and RT Dose instances (results of
-dose operations). It does not create images. Both are written as Part 10 files with this file meta
-information:
+dose operations and dose calculations). For research planning and registration it also creates RT Plan, RT Ion
+Plan, Spatial Registration and Deformable Spatial Registration instances (section 8.1.1.4). It does not create
+images. All are written as Part 10 files with this file meta information:
 
 | Attribute | Tag | Value |
 |---|---|---|
@@ -810,7 +819,7 @@ voxels is written with an empty Contour Sequence.
 | RT Series | Series Instance UID | (0020,000E) | New UID |
 | RT Series | Series Number | (0020,0011) | `1` |
 | RT Series | Series Description | (0008,103E) | Generated description (see Structure Set Description), at most 64 characters |
-| RT Series | Operators' Name | (0008,1070) | User name of the exporting user |
+| RT Series | Operators' Name | (0008,1070) | User name of the exporting user (always present; Type 2) |
 | General Equipment | Manufacturer, Manufacturer's Model Name | (0008,0070), (0008,1090) | `RT-Gaia` |
 | General Equipment | Software Versions | (0018,1020) | `0.1.0` |
 | Structure Set | Structure Set Label | (3006,0002) | If all structures come from one plugin: the first six characters of the plugin ID and the date; otherwise, if they come from one working set: its label; otherwise `RTGAIA` and the date. ` DRAFT` is appended if a structure is not approved and the label fits in 16 characters. |
@@ -852,7 +861,7 @@ registration. The result is on a regular grid in Gy.
 | RT Series | Series Number | (0020,0011) | `1` |
 | RT Series | Series Date, Series Time | (0008,0021), (0008,0031) | Time of saving |
 | RT Series | Series Description | (0008,103E) | `RT-Gaia dose operation <date>` in the language of the user interface |
-| RT Series | Operators' Name | (0008,1070) | User name of the saving user |
+| RT Series | Operators' Name | (0008,1070) | User name of the saving user (always present; Type 2) |
 | Frame of Reference | Frame of Reference UID | (0020,0052) | Of the result grid |
 | Frame of Reference | Position Reference Indicator | (0020,1040) | Empty |
 | General Equipment | Manufacturer, Manufacturer's Model Name | (0008,0070), (0008,1090) | `RT-Gaia` |
@@ -874,11 +883,12 @@ registration. The result is on a regular grid in Gy.
 | RT Dose | Grid Frame Offset Vector | (3004,000C) | Relative offsets starting at 0; negative steps when the slice direction is opposite to the row × column normal |
 | RT Dose | Dose Grid Scaling | (3004,000E) | Chosen so that the maximum absolute dose fits the 32-bit range |
 | RT Dose | Dose Comment | (3004,0006) | `RT-Gaia: <operation expression>`, at most 64 characters |
-| RT Dose | Referenced RT Plan Sequence | (300C,0002) | The plans referenced by the source doses (Referenced SOP Class UID 1.2.840.10008.5.1.4.1.1.481.5) |
-| RT Dose | Spatial Transform of Dose | (3004,0005) | `RIGID` when a dose was resampled through a Spatial Registration object; otherwise `NONE` |
-| RT Dose | Referenced Spatial Registration Sequence | (0070,0404) | The Spatial Registration objects used, if any |
-| General Image | Derivation Code Sequence | (0008,9215) | (121370, DCM, "Composed from prior doses") for addition, subtraction and beam summation; (121378, DCM, "Composed with weighting for fractions delivered") for multiplication and division; not written for a dose that was only moved to another frame of reference |
-| General Image | Derivation Description | (0008,2111) | The operation, the source doses with their SOP Instance UIDs, the grid used, whether a registration was used, the note that voxels without data are 0, the user and the time; at most 1024 characters |
+| RT Dose | Referenced RT Plan Sequence | (300C,0002) | The plans referenced by the source doses, with the SOP class of each plan (RT Plan 1.2.840.10008.5.1.4.1.1.481.5 or RT Ion Plan 1.2.840.10008.5.1.4.1.1.481.8); for Dose Summation Type `FRACTION` or `FRACTION_SESSION`, with the Referenced Fraction Group Sequence of the first source dose. Not written for `PLAN_OVERVIEW` |
+| RT Dose | Spatial Transform of Dose | (3004,0005) | `NON_RIGID` when a deformable registration was used anywhere in the operation (a dose moved with a deformable registration, a daily-image dose mapped back to the planning anatomy, or a source dose that is itself `NON_RIGID`); `RIGID` when only rigid transforms were used (a Spatial Registration or the case alignment); otherwise `NONE` |
+| RT Dose | Referenced Spatial Registration Sequence | (0070,0404) | Present whenever Spatial Transform of Dose is `RIGID` or `NON_RIGID` (Type 2C): one item per Spatial Registration or Deformable Spatial Registration used, with its SOP class; empty when the transform has no DICOM object (see *Referenced registrations*) |
+| RT Dose | Plan Overview Sequence | (300C,0116) | Only for Dose Summation Type `PLAN_OVERVIEW` (BNCT doses, section 8.1.1.3) |
+| General Image | Derivation Code Sequence | (0008,9215) | (121367, DCM, "Composed from deformable registration") when Spatial Transform of Dose is `NON_RIGID`; (121370, DCM, "Composed from prior doses") for addition, subtraction and beam summation; (121378, DCM, "Composed with weighting for fractions delivered") for multiplication and division; not written for a dose that was only moved to another frame of reference |
+| General Reference (see section 8.5) | Derivation Description | (0008,2111) | The operation, the source doses with their SOP Instance UIDs, the grid used, the registrations used (their labels and SOP Instance UIDs, or that the case alignment was used), the note that voxels without data are 0, the user and the time; at most 1024 characters |
 | General Image | Referenced Instance Sequence | (0008,114A) | One item per source dose: Referenced SOP Class UID (RT Dose Storage), Referenced SOP Instance UID, Purpose of Reference Code Sequence (121372, DCM, "Source dose for composing current dose") |
 | SOP Common | SOP Class UID | (0008,0016) | 1.2.840.10008.5.1.4.1.1.481.2 |
 | SOP Common | SOP Instance UID | (0008,0018) | New UID |
@@ -894,6 +904,63 @@ registration. The result is on a regular grid in Gy.
 
 Dose Type, Dose Summation Type and Dose Units cannot be edited.
 
+RT-Gaia writes only the Dose Summation Types whose required references it can provide (PS3.3 C.8.8.3):
+`PLAN`, `MULTI_PLAN`, `FRACTION` and `FRACTION_SESSION` (the latter two only when the first source dose names its
+fraction group) and, for BNCT, `PLAN_OVERVIEW`. A result whose first source has another type (for example
+`BRACHY`, `RECORD` or `PLAN_OVERVIEW`) cannot be saved, and the reason is shown before saving. Every created
+RT Dose is checked against the conditional requirements of the RT Dose module before it is written.
+
+**Referenced registrations.** A dose that was moved into another frame of reference, or that was calculated
+on a daily image and mapped back to the planning anatomy, references the registrations used so that a receiving
+system can find them:
+
+- An imported Spatial Registration or Deformable Spatial Registration instance is referenced directly.
+- A registration computed by RT-Gaia and kept with the case is referenced through its DICOM instance: if it
+  was saved to the library before, that instance is referenced; otherwise RT-Gaia exports it as a Deformable
+  Spatial Registration together with the RT Dose (same purpose, download or library, and the same
+  de-identification) and references the new instance. The registration export appears as its own export
+  record, and a library copy is remembered so that later doses reference the same instance.
+- Transforms without a DICOM object (the case alignment, a deformable registration computed only inside a
+  dose calculation, or a registration deleted from the case before saving) are not referenced; the sequence
+  may then be empty, and Derivation Description says which transform was used.
+
+##### 8.1.1.3 BNCT dose
+
+There is no DICOM IOD for a BNCT plan. RT-Gaia exports the BNCT weighted dose (Dose Type `EFFECTIVE`, Gy-Eq
+written as Gy) and its physical components (Dose Type `PHYSICAL`) as RT Dose with Dose Summation Type
+`PLAN_OVERVIEW`, the only Dose Summation Type that does not require a Referenced RT Plan Sequence (PS3.3 C.8.8.3).
+An RT Plan is not generated: it would have to describe the neutron beam and the boron delivery with attributes
+that RT-Gaia does not model, so its content would be invented. The Plan Overview Sequence has one item:
+
+| Attribute | Tag | Value |
+|---|---|---|
+| Plan Overview Index | (300C,0117) | `1` |
+| RT Plan Label | (300A,0002) | `BNCT-` and the end of the calculation job ID |
+| Number of Fractions Included | (300C,0119) | `1` |
+| Treatment Site, Treatment Site Code Sequence | (3010,0077), (3010,0078) | Empty |
+| Prescription Overview Sequence | (300C,0114) | For the weighted dose with a prescription: Entity Long Label (target and metric) and Total Prescription Dose; otherwise empty |
+| Referenced Image Sequence | (0008,1140) | The CT images on which the dose was calculated |
+
+The model, parameter set, blood boron concentration and source are written in Derivation Description. When
+such a dose is imported again it can be displayed and used for DVHs and dose operations, but a dose operation
+result based on it cannot be saved as RT Dose (it references no plan).
+
+##### 8.1.1.4 RT Plan, RT Ion Plan and Spatial Registration
+
+- **RT Plan and RT Ion Plan** (experimental suggested plans): RT Plan Geometry is `PATIENT`, so the plan always
+  references an RT Structure Set (PS3.3 C.8.8.9.1). If the planning goals use structures of one imported RT
+  Structure Set, that instance is referenced; otherwise RT-Gaia exports the goal structures as a new RT Structure
+  Set together with the plan (same purpose and de-identification) and references it. Dose references are written
+  with Dose Reference Structure Type `SITE` and the structure name in Dose Reference Description, because the ROI
+  number in the referenced structure set is not known when the plan is written (`VOLUME` requires Referenced ROI
+  Number, PS3.3 C.8.8.10). Operators' Name is always present. The RT Dose saved with a plan references it with
+  the plan's SOP class (RT Plan or RT Ion Plan).
+- **Spatial Registration**: each Registration Sequence item has a Matrix Registration Sequence item with the
+  Registration Type Code Sequence (125024, DCM, "Image Content-based Alignment") and the matrix (PS3.3 C.20.2).
+- **Deformable Spatial Registration**: the registered frame of reference is the fixed image's; the item's
+  Source Frame of Reference UID is the moving image's, with an identity Pre Deformation Matrix, the deformation
+  grid and the inverse rigid matrix as Post Deformation Matrix (PS3.3 C.20.3).
+
 #### 8.1.2 Usage of attributes from received IODs
 
 RT-Gaia reads the following attributes. Other attributes are stored but not used.
@@ -904,7 +971,9 @@ RT-Gaia reads the following attributes. Other attributes are stored but not used
 | CT, MR and PET images | Rows, Columns, Pixel Spacing, Image Orientation (Patient), Image Position (Patient), Slice Thickness, Rescale Slope, Rescale Intercept, Window Center, Window Width, Number of Frames and the functional groups of enhanced multi-frame images; for time series: Temporal Position Identifier, Acquisition Number, Trigger Time, Acquisition Time and Content Time; for PET, the attributes needed to compute SUV |
 | RT Structure Set | Structure Set Label, Structure Set Date, Structure Set ROI Sequence, ROI Contour Sequence (Contour Geometric Type, Contour Data), RT ROI Observations Sequence (RT ROI Interpreted Type), Referenced Frame of Reference Sequence |
 | RT Dose | Dose Units, Dose Type, Dose Summation Type, Dose Grid Scaling, Grid Frame Offset Vector, Referenced RT Plan Sequence, Derivation Code Sequence, Derivation Description, Dose Comment |
-| RT Plan | RT Plan Label, RT Plan Date, Referenced Structure Set Sequence, Dose Reference Sequence, Fraction Group Sequence, Beam Sequence with its control points and beam limiting devices (for display only) |
+| RT Plan | RT Plan Label, RT Plan Date, Referenced Structure Set Sequence, Dose Reference Sequence, Fraction Group Sequence, Beam Sequence with its control points, beam limiting devices, wedges, applicators, blocks and boli |
+| RT Ion Plan | RT Plan Label, Dose Reference Sequence, Fraction Group Sequence, Ion Beam Sequence (Radiation Type, Scan Mode, Primary Dosimeter Unit, Virtual Source-Axis Distances, Snout and Range Shifter Sequences, Final Cumulative Meterset Weight) and Ion Control Point Sequence (Nominal Beam Energy, Scan Spot Position Map, Scan Spot Meterset Weights, Number of Paintings, Scan Spot Tune ID, Scanning Spot Size, Range Shifter Settings, Snout Position, angles, Isocenter Position) |
+| RT Ion Beams Treatment Record | Referenced RT Plan Sequence, Treatment Date, Treatment Time, Primary Dosimeter Unit, Treatment Session Ion Beam Sequence (Referenced Beam Number, Beam Name, Radiation Type, Scan Mode, Primary Dosimeter Unit, Treatment Delivery Type, Current Fraction Number, Treatment Termination Status and Code, Treatment Verification Status, Specified and Delivered Primary Meterset) and Ion Control Point Delivery Sequence (Referenced Control Point Index, Nominal Beam Energy, Scan Spot Tune ID, Scan Spot Position Map, Scan Spot Metersets Delivered, Scan Spot Reordered, Scan Spot Prescribed Indices, Scan Spot Sizes Delivered, Scan Spot Time Offset, Gantry Angle, Patient Support Angle) |
 | Spatial Registration | Registration Sequence, Matrix Registration Sequence, Frame of Reference Transformation Matrix and its type, Referenced Series Sequence, Studies Containing Other Referenced Instances Sequence |
 
 Processing rules:
@@ -920,7 +989,45 @@ Processing rules:
   Scaling. RT-Gaia does not compute dose-volume histograms for doses whose Dose Units is not `GY`.
 - **Spatial Registration.** Rigid matrices place series in a common space. Deformable Spatial
   Registration objects are stored but not applied.
-- **RT Plan.** Plans are displayed only; RT-Gaia does not calculate dose from plans.
+- **RT Plan.** Photon and electron plans are displayed and can be recalculated by the research dose engines;
+  items the engines cannot model are refused with every reason listed.
+- **RT Plan (brachytherapy).** Plans with an RT Brachy Application Setups module (PS3.3 C.8.8.15) are displayed
+  (sources, channels, dwell positions) and can be recalculated (TG-43, research Monte Carlo). Read: Brachy Treatment
+  Type (`HDR`, `MDR`, `PDR`, `LDR`; `MANUAL` is refused) and Technique (`PERMANENT` = dose to complete decay), RT
+  Plan Date and Time, the Source Sequence (Source Number, Isotope Name, Model ID, Manufacturer, Active Source
+  Length, Source Isotope Half Life, Reference Air Kerma Rate in µGy h⁻¹ at 1 m with its Source Strength Reference
+  Date and Time; Source Strength Units other than `AIR_KERMA_RATE` are refused) and the Application Setup Sequence
+  with its Channel Sequence (Channel Number, Channel Total Time, Source Movement Type, Number of Pulses, Pulse
+  Repetition Interval, applicator, step size, transfer tube, Referenced Source Number, Final Cumulative Time Weight)
+  and Brachy Control Point Sequence (Cumulative Time Weight, Control Point 3D Position, Control Point Relative
+  Position). The dwell time between two control points is their weight difference ÷ the Final Cumulative Time
+  Weight × the Channel Total Time; equal positions are a dwell, different positions with time are irradiation while
+  the source moves (spread over points at most 1 mm apart). For `PDR` the Channel Total Time is taken as one pulse
+  and multiplied by the Number of Pulses. The source tip is at the end where the Control Point Relative Position
+  increases (as Varian and Elekta write it), or at the first control point without relative positions. Control
+  points without a 3D position, RT Plan Geometry `TREATMENT_DEVICE` and channels referencing an unknown source are
+  refused; Channel Shield Sequences are ignored; only the first fraction group is used. A recalculated
+  brachytherapy dose is saved with Dose Summation Type `PLAN`; RT-Gaia does not write `BRACHY` doses, and when
+  checking an RT Dose with `BRACHY` it requires the Referenced Brachy Application Setup Sequence in the fraction
+  group.
+- **RT Ion Plan.** Proton pencil-beam scanning plans are displayed (energy layers and spot maps) and checked
+  against a machine profile; each layer is a pair of control points whose first point carries the spot weights,
+  and the meterset of a spot is the Beam Meterset × its weight ÷ the Final Cumulative Meterset Weight. Other ions,
+  passive scattering, arcs, blocks, compensators, range modulators and wedges are refused. Dose is not yet
+  calculated from ion plans.
+- **RT Ion Beams Treatment Record.** Records are attached to the RT Ion Plan they reference and are compared with
+  it spot by spot. A delivery control point is matched to a plan energy layer by its Referenced Control Point Index
+  (either control point of the pair), or by energy in order when the index is missing. Delivered spots are matched to
+  planned spots through Scan Spot Prescribed Indices (1-based, as PS3.3 C.8.8.26 specifies; an index may occur
+  more than once, for example for a paused or tuning spot, and the metersets add up) when present, by order when the spot count
+  equals the plan's, and otherwise to the nearest planned spot within 3 mm. Scan Spot Metersets Delivered are taken
+  as absolute values in the Primary Dosimeter Unit of the beam item (or of the record; if neither is present, the
+  plan's unit is assumed and reported). Scan Spot Position Map gives the delivered positions; without it the planned
+  positions are used and only metersets are compared. Dose reconstruction uses the plan's geometry (angles,
+  isocenter, range shifters, snout) with the recorded spots and energies. Records whose unit differs from the plan's,
+  that reference another plan, lack per-spot metersets, are reordered without prescribed indices, or combine
+  different fractions are refused with the reason. Other RT record types (RT Beams Treatment Record and others) are
+  stored and listed under their plan but not analyzed.
 
 #### 8.1.3 Attribute mapping
 
@@ -946,6 +1053,7 @@ created RT Dose instances:
 |---|---|---|
 | 121370 | Composed from prior doses | Derivation Code Sequence |
 | 121378 | Composed with weighting for fractions delivered | Derivation Code Sequence |
+| 121367 | Composed from deformable registration | Derivation Code Sequence |
 | 121372 | Source dose for composing current dose | Purpose of Reference Code Sequence |
 
 ### 8.4 Grayscale image consistency
@@ -955,7 +1063,10 @@ consistency.
 
 ### 8.5 Standard extended, specialized and private SOP classes
 
-None.
+RT Dose instances created by RT-Gaia are Standard Extended SOP Class instances: they include Derivation
+Description (0008,2111), a Type 3 attribute of the General Reference Module, which the RT Dose IOD does not
+include. It carries the human-readable derivation (operation, sources, registrations, calculation model). No
+other SOP class is extended or specialized, and no private SOP classes are used.
 
 ### 8.6 Private transfer syntaxes
 

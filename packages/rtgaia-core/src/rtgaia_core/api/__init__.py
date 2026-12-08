@@ -16,17 +16,26 @@ from rtgaia_geom import ContractViolation
 from rtgaia_geom import __version__ as geom_version
 
 from .. import render3d_vtk
+from ..agent.store import TOKEN_PREFIX as AGENT_TOKEN_PREFIX
 from ..auth import COOKIE_NAME, Principal, load_secret, required_role_for
 from ..i18n import current_lang, lang_from_header, translate, translate_detail
 from ..limits import USERNAME_MAX
 from ..state import ConflictError
 from . import (
+    routes_agent,
+    routes_agent_bench,
     routes_auth,
+    routes_beam_data,
+    routes_beam_models,
+    routes_bnct,
     routes_cases,
     routes_catalog,
+    routes_ct_calibration,
     routes_dimse,
     routes_dose,
     routes_dose_ops,
+    routes_dosecalc,
+    routes_dosecalc_review,
     routes_events,
     routes_export_records,
     routes_grids,
@@ -35,15 +44,20 @@ from . import (
     routes_measurements,
     routes_misc,
     routes_plan,
+    routes_planning,
     routes_plugins,
+    routes_registration,
     routes_retention,
+    routes_robustness,
     routes_series,
     routes_storage,
     routes_structure_sets,
     routes_structures,
+    routes_support_devices,
     routes_temporal,
     routes_temporal_structures,
     routes_transient,
+    routes_treatment_records,
 )
 from .deps import API, AppState, AuditUnavailable
 
@@ -67,6 +81,14 @@ def _object_of(params: dict[str, Any]) -> tuple[str | None, str | None]:
         if key in params:
             return key[:-3], str(params[key])
     return None, None
+
+
+def _agent_audit(principal: Any) -> dict[str, Any]:
+    """經 agent 的寫入：稽核記 `via`（哪一把金鑰）與哪一次執行。"""
+    grant = getattr(principal, "agent", None)
+    if grant is None:
+        return {}
+    return {"via": principal.via, "agent_token": grant.token_id, "agent_run": grant.run_id}
 
 
 def create_app(
@@ -167,6 +189,10 @@ def create_app(
             await state.bus_async()
         except Exception:  # noqa: BLE001 - DB 還沒好：第一個請求會再試
             pass
+        # Agent 的定期檢查：太久沒消息的執行（副駕駛的分頁、外部 agent）記停止
+        from ..agent import sweep as agent_sweep
+
+        state.agent_sweep_task = asyncio.create_task(agent_sweep.sweep_ticks(state))
         # 接收端照設定（env 預設 `RTGAIA_SCP`／`RTGAIA_SCP_PORT`，DB `app_setting.dimse` 覆寫）
         # 在 API 行程起；`RTGAIA_SCP_OWNER=0` → 交給獨立 `rtgaia-scp` 行程（它訂閱匯流排，設定改了自己重啟）
         state.scp_owner = os.environ.get("RTGAIA_SCP_OWNER", "1").strip() not in ("0", "false", "no")
@@ -176,9 +202,9 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - DB 還沒好／port 被佔：不擋 API 啟動
             state.scp_error = str(exc)
         if state.inprocess_worker:
-            from ..jobs import worker_loop
+            from ..jobs import worker_loops
 
-            state.worker_task = asyncio.create_task(worker_loop(state))
+            state.worker_task = asyncio.create_task(worker_loops(state))
         # plugin 健康檢查／poll／逾時；`RTGAIA_PLUGIN_TICK_SECONDS=0` 關掉（測試自己呼叫 tick）
         tick_seconds = float(os.environ.get("RTGAIA_PLUGIN_TICK_SECONDS", "5"))
         if tick_seconds > 0:
@@ -245,6 +271,8 @@ def create_app(
 
     async def _dispose_db() -> None:
         render3d_vtk.shutdown_scenes()
+        if getattr(state, "agent_sweep_task", None) is not None:
+            state.agent_sweep_task.cancel()
         if getattr(state, "plugin_tick_task", None) is not None:
             state.plugin_tick_task.cancel()
         if getattr(state, "audit_flush_task", None) is not None:
@@ -281,17 +309,6 @@ def create_app(
 
     app.router.lifespan_context = _lifespan
 
-    # 🔴 前端在 dev server（不同 port）上跑，且 Tier C 需要 COOP/COEP
-    # （缺少時 CPU 路徑會退化成單執行緒，約慢 8 倍）。
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["*"],
-    )
-
     @app.middleware("http")
     async def authenticate(request: Request, call_next):  # type: ignore[no-untyped-def]
         """解 cookie／Bearer → `request.state.principal`；required 模式擋 401／403。
@@ -310,7 +327,10 @@ def create_app(
                 token = request.cookies.get(COOKIE_NAME)
             if token:
                 try:
-                    principal = await state.principal_for_token(token)
+                    if token.startswith(AGENT_TOKEN_PREFIX):
+                        principal = await state.agent_principal(token)  # 外部 agent 只帶委派金鑰
+                    else:
+                        principal = await state.principal_for_token(token)
                 except Exception:  # noqa: BLE001 - DB 掛了就當沒登入，讓 401 說話
                     principal = None
         else:
@@ -329,6 +349,19 @@ def create_app(
             principal = Principal(
                 user_id=f"stub:{username}", username=username, display_name=username, role=role, source="stub"
             )
+        # 介面裡的 agent：本人的登入 ＋ 同一個人的委派金鑰 → 這個請求算 agent 做的
+        agent_header = request.headers.get("X-RTGaia-Agent", "").strip()
+        if agent_header and principal is not None and principal.agent is None and path.startswith("/api/v1/"):
+            try:
+                principal = await state.agent_principal(agent_header, base=principal)
+            except Exception:  # noqa: BLE001
+                principal = None
+            if principal is None:
+                # 本人的登入還有效，只是這次執行結束了（例：斷線太久被伺服器停掉）：不回 401，免得介面把人登出
+                return JSONResponse(
+                    status_code=409,
+                    content={"code": "AGENT_TOKEN_INVALID", "message": translate("Agent 的金鑰無效、已撤銷或過期")},
+                )
         request.state.principal = principal
         # 臨時密碼的帳號在改密碼之前只能做這幾件事（伺服器端擋，不只靠前端）
         if (
@@ -355,7 +388,66 @@ def create_app(
                 return JSONResponse(
                     status_code=403, content={"code": "FORBIDDEN", "needed": needed, "role": principal.role}
                 )
+        if principal is not None and principal.agent is not None and path.startswith("/api/v1/"):
+            denied = await _agent_denied(request, principal)
+            if denied is None:
+                # Agent 專用通道：人暫停了就擋、順便記「還活著」
+                denied = await routes_agent_bench.run_gate(state, principal, request.method, path)
+            if denied is not None:
+                return denied
         return await call_next(request)
+
+    async def _agent_denied(request: Request, principal: Principal) -> JSONResponse | None:
+        """agent 能不能打這條路由：功能群照管理頁的設定，危險群預設關，`never` 永遠不行。"""
+        from ..agent.policy import GROUP_LABELS, decide
+
+        template = state.route_template_of(app, request.method, request.url.path) or request.url.path
+        config = await state.agent_config()
+        if not config["enabled"]:
+            return JSONResponse(
+                status_code=403, content={"code": "AGENT_DISABLED", "message": translate("管理員關閉了 Agent")}
+            )
+        ok, group, code = decide(
+            request.method,
+            template,
+            permissions=config["permissions"],
+            danger=config["danger"],
+            read_only=principal.agent.read_only,
+        )
+        request.state.agent_group = group
+        if ok:
+            return None
+        reasons = {
+            "AGENT_NEVER": "這個功能只能由人在介面上操作，Agent 不能用",
+            "AGENT_READ_ONLY": "這把 Agent 金鑰是唯讀的",
+            "AGENT_DANGER_OFF": "危險操作（{group}）沒有開放給 Agent；管理員可以在設定頁打開",
+            "AGENT_GROUP_DENIED": "管理員沒有開放「{group}」給 Agent",
+        }
+        label = translate(GROUP_LABELS.get(group or "", group or ""))
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": code,
+                "group": group,
+                "message": translate(reasons[code or "AGENT_NEVER"]).replace("{group}", label),
+            },
+        )
+
+    def _case_of_path(path: str) -> str | None:
+        """`/structures/{id}/…`、`/studies/{id}/…` → 開著的 session 裡是哪個病例（查不到回 None）。"""
+        parts = path.split("/")
+        if len(parts) < 5 or parts[3] not in ("structures", "studies"):
+            return None
+        key = parts[4]
+        for session in list(state.store._sessions.values()):
+            try:
+                if parts[3] == "studies" and session.dataset.study_id == key:
+                    return str(session.case.case_id)
+                if parts[3] == "structures" and any(k[0] == key for k in session.structures):
+                    return str(session.case.case_id)
+            except AttributeError:
+                continue
+        return None
 
     @app.middleware("http")
     async def audit_writes(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -363,6 +455,10 @@ def create_app(
 
         內容層的「改成什麼」在版本鏈與簽核事件；這裡是「誰、何時、對哪個物件、做了什麼」，append-only。
         """
+        # 路徑沒帶 case_id 的寫入（結構、study 底下的）：先查出是哪個病例（刪掉之後就查不到了）
+        case_of = None
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith("/api/v1/"):
+            case_of = _case_of_path(request.url.path)
         response = await call_next(request)
         path = request.url.path
         if (
@@ -392,11 +488,15 @@ def create_app(
                     status=response.status_code,
                     object_type=object_type,
                     object_id=object_id,
-                    case_id=params.get("case_id"),
+                    case_id=params.get("case_id") or case_of,
                     client_id=client_id,
                     remote_addr=request.client.host if request.client else None,
                     # 路由可以在 `request.state.audit_detail` 補內容（例：DVH 匯出的格式、是否匿名）
-                    detail={"path_params": params, **(getattr(request.state, "audit_detail", None) or {})},
+                    detail={
+                        "path_params": params,
+                        **(getattr(request.state, "audit_detail", None) or {}),
+                        **_agent_audit(principal),
+                    },
                 )
             )
         except AuditUnavailable as exc:
@@ -564,7 +664,8 @@ def create_app(
             "stale": stale,
             "last_tick_age_s": round(age, 1) if age is not None else None,
             "busy_job": h.get("busy_job"),
-            "jobs": h.get("jobs", 0),
+            "long_busy_job": (h.get("long") or {}).get("busy_job"),
+            "jobs": h.get("jobs", 0) + (h.get("long") or {}).get("jobs", 0),
             "errors": h.get("errors", 0),
             "last_error": h.get("last_error"),
         }
@@ -596,6 +697,9 @@ def create_app(
 
     for module in (
         routes_grids,
+        routes_ct_calibration,  # 比 routes_series 先（/series/{id}/ct-calibration）
+        routes_beam_data,
+        routes_support_devices,
         routes_series,
         routes_temporal_structures,  # 比 routes_structures 先（/studies/{id}/structures/… 的子路徑）
         routes_structures,
@@ -603,13 +707,23 @@ def create_app(
         routes_misc,
         routes_dose,
         routes_dose_ops,
+        routes_beam_models,  # 比 routes_dosecalc 先（/dosecalc/beam-models/… 的子路徑）
+        routes_dosecalc,
+        routes_robustness,
+        routes_dosecalc_review,
         routes_plan,
+        routes_treatment_records,
+        routes_planning,
+        routes_bnct,
+        routes_registration,
         routes_measurements,
         routes_library,
         routes_catalog,
         routes_import,
         routes_cases,
         routes_auth,
+        routes_agent,
+        routes_agent_bench,
         routes_dimse,
         routes_plugins,
         routes_transient,
@@ -631,11 +745,23 @@ def create_app(
     @app.middleware("http")
     async def request_language(request: Request, call_next):  # type: ignore[no-untyped-def]
         """前端每個請求帶 `Accept-Language`（跟介面語言）；後端訊息在 API 邊界依它翻（`rtgaia_core.i18n`）。
-        最後註冊 ＝ 最外層，裡面的中介層（身分、稽核、chaos）回的訊息也吃得到。"""
+        註冊在其他 http 中介層之後 ＝ 在它們外層，裡面的中介層（身分、稽核、chaos）回的訊息也吃得到。"""
         token = current_lang.set(lang_from_header(request.headers.get("accept-language")))
         try:
             return await call_next(request)
         finally:
             current_lang.reset(token)
 
+    # 🔴 前端在 dev server（不同 port）上跑，且 Tier C 需要 COOP/COEP
+    # （缺少時 CPU 路徑會退化成單執行緒，約慢 8 倍）。
+    # 最後加 ＝ 最外層：跨來源的 preflight（OPTIONS，不帶 cookie／Bearer）由 CORS 直接回，不經身分驗證；
+    # 身分驗證回的 401／403 也帶得到 CORS 標頭（不然瀏覽器只看到網路錯誤）。
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["*"],
+    )
     return app

@@ -18,7 +18,7 @@ from .app import make_state
 
 
 async def _run(state: AppState) -> None:
-    from rtgaia_core.jobs import worker_loop
+    from rtgaia_core.jobs import worker_loops
 
     await state.bus_async()
     stop = asyncio.Event()
@@ -28,7 +28,7 @@ async def _run(state: AppState) -> None:
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:
             pass
-    task = asyncio.create_task(worker_loop(state))
+    task = asyncio.create_task(worker_loops(state))
     stopper = asyncio.create_task(stop.wait())
     # worker 迴圈**意外結束**（不是收到 stop）→ 行程以非零碼退出，讓服務管理器
     # （compose `restart: unless-stopped`）重啟、監控看得到；以前行程會活著等 stop，卻不再領工作。

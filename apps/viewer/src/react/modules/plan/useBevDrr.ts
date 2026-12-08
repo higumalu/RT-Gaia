@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { ViewerApi } from '../../../core';
 import { DRR_SIZE, DRR_SIZE_SMALL, drrPath, type DrrPreset, type DrrResponse } from './model';
+import { backendMessage } from '../../../core/transport/errors';
 
 export interface LoadedDrr {
   readonly image: HTMLImageElement;
@@ -95,7 +96,7 @@ export function useBevDrr(http: Pick<ViewerApi['http'], 'getJson'>, args: BevDrr
           setError(null);
         },
         (e: unknown) => {
-          if (alive.current) setError(e instanceof Error ? e.message : String(e));
+          if (alive.current) setError(backendMessage(e));
         },
       ).finally(() => {
         inFlight.current = false;

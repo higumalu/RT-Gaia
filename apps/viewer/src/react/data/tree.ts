@@ -138,12 +138,11 @@ export function loadedSeries(t: TreeState): LibrarySeries[] {
   const out: LibrarySeries[] = [];
   for (const children of t.series.values()) {
     out.push(...children.images, ...children.unlinked);
-    for (const u of children.unlinked) if (u.doses) out.push(...u.doses);
+    for (const u of children.unlinked) out.push(...(u.doses ?? []), ...(u.records ?? []));
   }
   for (const rows of t.rt.values()) {
     for (const r of rows) {
-      out.push(r);
-      if (r.doses) out.push(...r.doses);
+      out.push(r, ...(r.doses ?? []), ...(r.records ?? []));
     }
   }
   return out;
@@ -238,8 +237,9 @@ export function flatten(tree: TreeState, patients: readonly PatientRow[]): FlatR
 function pushRt(out: FlatRow[], t: TreeState, r: RtRow, depth: number): void {
   const key = r.kind === 'plan' ? planKey(r.series_instance_uid) : `rt:${r.series_instance_uid}`;
   out.push({ key, depth, kind: 'rt', row: r, nested: false });
-  if (r.kind === 'plan' && r.doses && r.doses.length > 0 && t.expanded.has(key)) {
-    for (const d of r.doses) out.push({ key: `rt:${d.series_instance_uid}`, depth: depth + 1, kind: 'rt', row: d, nested: true });
+  if (r.kind === 'plan' && t.expanded.has(key)) {
+    // 計畫容納它的劑量與照射記錄
+    for (const d of [...(r.doses ?? []), ...(r.records ?? [])]) out.push({ key: `rt:${d.series_instance_uid}`, depth: depth + 1, kind: 'rt', row: d, nested: true });
   }
 }
 
@@ -257,7 +257,7 @@ export function expandable(row: FlatRow): boolean {
     case 'unlinked':
       return row.row.count > 0;
     case 'rt':
-      return row.row.kind === 'plan' && (row.row.doses?.length ?? 0) > 0;
+      return row.row.kind === 'plan' && (row.row.doses?.length ?? 0) + (row.row.records?.length ?? 0) > 0;
     default:
       return false;
   }

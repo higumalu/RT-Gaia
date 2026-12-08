@@ -82,5 +82,8 @@ describe('presence 與匯出預設', () => {
     expect([...defaultExportSelection(structures, 'wang')]).toEqual(['mine1']);
     expect([...defaultExportSelection(structures, 'chen')]).toEqual(['imp']); // 沒有我的 → 已簽核
     expect([...defaultExportSelection([st('a'), st('b')], 'chen')]).toEqual(['a', 'b']);
+    // 空結構、未儲存的 plugin 結果不預設勾（說明寫的；以前面板這條沒排除）
+    expect([...defaultExportSelection([st('a'), st('e', { volumeCc: 0 }), st('t', { structureSetKind: 'transient' })], 'chen')]).toEqual(['a']);
+    expect([...defaultExportSelection([st('m', { structureSetKind: 'work', structureSetOwner: 'chen' }), st('m0', { structureSetKind: 'work', structureSetOwner: 'chen', volumeCc: 0 })], 'chen')]).toEqual(['m']);
   });
 });

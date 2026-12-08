@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4electron CXX)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4electron g4electron.cc)
+target_compile_options(g4electron PRIVATE -O2)
+target_link_libraries(g4electron ${Geant4_LIBRARIES})

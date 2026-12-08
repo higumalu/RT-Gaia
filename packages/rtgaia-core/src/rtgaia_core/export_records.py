@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-KINDS = ("rtstruct", "rtdose", "push")
+KINDS = ("rtstruct", "rtdose", "rtplan", "reg", "push")
 TARGETS = ("download", "library", "c-store")
 
 
@@ -23,7 +23,8 @@ class ExportRecord:
     export_id: str
     case_id: str
     kind: str
-    """`rtstruct`（產生 RTSTRUCT）｜`rtdose`（劑量運算存成 RTDOSE）｜`push`（C-STORE 送出）。"""
+    """`rtstruct`（產生 RTSTRUCT）｜`rtdose`（劑量運算存成 RTDOSE）｜`rtplan`（逆向計畫的建議計畫，實驗用）｜
+    `reg`（配準存成 Spatial Registration／Deformable Spatial Registration）｜`push`（C-STORE 送出）。"""
     target: str
     """`download`｜`library`（存入資料庫）｜`c-store`。"""
     status: str
@@ -61,7 +62,7 @@ class ExportRecord:
 
 def resend_problem(rec: ExportRecord) -> str | None:
     """None ＝ 可以重送；否則是給人看的理由（端點回 409）。"""
-    if rec.kind in ("rtstruct", "rtdose"):
+    if rec.kind in ("rtstruct", "rtdose", "rtplan", "reg"):
         if rec.status != "done" or not rec.blob_key:
             return "這次匯出沒有產生檔案（失敗的匯出請重新匯出）"
         return None
@@ -99,12 +100,13 @@ def record_from_job(job: dict[str, Any], *, patient_ids: list[str] | None = None
     if kind == "export":
         pids = patient_ids if patient_ids is not None else [p for p in [result.get("source_patient_id")] if p]
         counts = {k: int(result[k]) for k in ("structure_count", "contour_count", "bytes") if k in result}
-        is_dose = request.get("format") == "rtdose"
+        fmt = str(request.get("format") or "rtstruct")
+        is_dose = fmt in ("rtdose", "rtplan", "reg")  # API 行程組好的檔案（不是 RTSTRUCT）
         if is_dose:
             counts = {"bytes": int(result["bytes"])} if "bytes" in result else {}
         return ExportRecord(
             **common,
-            kind="rtdose" if is_dose else "rtstruct",
+            kind=fmt if is_dose else "rtstruct",
             target="library" if request.get("save_to_library") else "download",
             patient_ids=list(pids),
             label=str(

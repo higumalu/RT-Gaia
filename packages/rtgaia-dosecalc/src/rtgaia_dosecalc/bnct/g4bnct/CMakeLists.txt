@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4bnct CXX)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4bnct g4bnct.cc)
+target_compile_options(g4bnct PRIVATE -O2)
+target_link_libraries(g4bnct ${Geant4_LIBRARIES})

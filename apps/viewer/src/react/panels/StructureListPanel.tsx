@@ -26,6 +26,7 @@ export function StructureListPanel({ api }: ViewerPanelProps): React.JSX.Element
         volumeCc: meta?.volumeCc ?? 0,
         substituteNotice: substitute?.notice ?? null,
         structureSetId: meta?.structureSetId ?? null,
+        agent: meta?.agent ?? null,
       };
     });
 

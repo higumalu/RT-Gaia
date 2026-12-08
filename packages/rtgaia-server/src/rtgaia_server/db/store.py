@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from .models import InstanceRow, PatientRow, SeriesRefRow, SeriesRow, StudyRow
 
-_KIND = {"RTSTRUCT": "rtstruct", "RTPLAN": "rtplan", "RTDOSE": "rtdose", "REG": "reg"}
+_KIND = {"RTSTRUCT": "rtstruct", "RTPLAN": "rtplan", "RTDOSE": "rtdose", "REG": "reg", "RTRECORD": "rtrecord"}
 _GENERATION_KEY = "catalog"
 """`app_setting` 的鍵：`{"generation": n}`，`replace_headers` 每次在同一個交易內加一。"""
 
@@ -236,6 +236,8 @@ def _refs_of(e: SeriesEntry, index: LibraryIndex, catalog: Catalog) -> list[dict
     elif e.modality == "RTDOSE":
         ref("dose->plan", e.links.get("plan_uid"))
         ref("dose->image", e.links.get("image_series_uid"))
+    elif e.modality == "RTRECORD":
+        ref("record->plan", e.links.get("plan_uid"))
     elif e.modality == "REG":
         fixed, moving = catalog.reg_frames(e)
         fixed_images = index.image_series_in_frame(fixed) if fixed else []

@@ -2,8 +2,8 @@
 
 This document describes how RT-Gaia is built, for developers who want to evaluate the design or extend
 it. For installation and operation, see [administration.md](administration.md); for using the
-application, [user-guide.md](user-guide.md); for writing plugins, [plugins.md](plugins.md). Development
-setup and the test commands are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+application, [user-guide.md](user-guide.md); for writing plugins, [plugins.md](plugins.md); for agents,
+[agent.md](agent.md). Development setup and the test commands are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 Class diagrams and flowcharts of the main types and processes are in [diagrams.md](diagrams.md).
 
 > RT-Gaia is research software. It is not a medical device, has not been cleared or approved by any
@@ -85,8 +85,8 @@ which the server returns as HTTP 400.
 |---|---|
 | Image series | One frame group per series. The primary series has the identity transform; the others take theirs from a spatial registration (REG) object unless they share the primary's Frame of Reference. Without a matching REG, the identity is used and the series is flagged as not registered, so a missing registration is visible rather than silent. |
 | Structures | RTSTRUCT contours are rasterized onto the mask grid of their own Frame of Reference, so structures of a secondary series stay editable on that series' grid. Masks are keyed by structure and frame index; 3D surfaces are extracted from them in world coordinates. |
-| Dose | An RTDOSE, or a computed dose, keeps its own grid with `float32` values in Gy and uses the frame group of the image series that shares its Frame of Reference. |
-| Registrations | REG objects resolve to `transform_to_primary`, whether the REG references the primary series, the moving series or a third Frame of Reference. Manual adjustments are stored as transforms. Deformable registration objects are not supported. |
+| Dose | An RTDOSE, or a computed dose (dose operations, dose calculation, inverse planning, BNCT), keeps its own grid with `float32` values in Gy and uses the frame group of the image series that shares its Frame of Reference. A dose calculated on a daily image (CBCT, repeat CT) is calculated on that image resampled onto the planning CT's grid, so it lands in the planning space and compares directly with the planned dose. |
+| Registrations | REG objects resolve to `transform_to_primary`, whether the REG references the primary series, the moving series or a third Frame of Reference. Manual adjustments and registrations computed in RT-Gaia are stored as transforms. A deformable registration (a Deformable Spatial Registration object, or one computed in RT-Gaia) adds a displacement field on the fixed image's grid; it never changes `transform_to_primary`, and is used explicitly to map images, doses and structures from one anatomy to the other (`rtgaia_core/registration_map.py`). |
 | Measurements | Points in LPS millimeters with their Frame of Reference; planar measurements also store their view reference. They follow registration changes. |
 | Plans | Isocenters and beam geometry, including the beams drawn in 3D, are computed in the patient coordinates of the plan and transformed like any other object. |
 
@@ -105,19 +105,22 @@ them against each other; see [Testing strategy](#testing-strategy).
 | Path | Language | Role |
 |---|---|---|
 | `packages/rtgaia-geom` | Python | Geometry contract, invariants, the wire codec and the `ctypes` binding to the Rust kernel. Depends only on NumPy and zstandard. |
-| `packages/rtgaia-core` | Python (FastAPI) | The application: cases, sessions, structures and their versions; DICOM loaders; library index and import; post-processing, DVH, dose operations, reslicing, 3D rendering and DRR; RTSTRUCT and RTDOSE export; API routes; push hub; job queue; DICOM networking; plugin host. Persistence is defined as protocols (`ports.py`) with in-memory implementations. No SQL. |
+| `packages/rtgaia-core` | Python (FastAPI) | The application: cases, sessions, structures and their versions; DICOM loaders; library index and import; post-processing, DVH, dose operations, reslicing, 3D rendering and DRR; RTSTRUCT, RTDOSE, RTPLAN and REG export; API routes; push hub; job queue; DICOM networking; plugin host; the image registration engine (`registration/`); the API side of dose calculation, inverse planning, robustness evaluation and BNCT (preparing calculation packages, loading results); agents (`agent/`: permissions, keys and runs, the model relay, structure checks, the server-side workbench). Persistence is defined as protocols (`ports.py`) with in-memory implementations. No SQL. |
+| `packages/rtgaia-dosecalc` | Python, CUDA (CuPy) | Dose calculation, run as a separate process: calculation packages, beam geometry, beam and CT models; engines (GPU Monte Carlo for photons and electrons, GPU CCCS, proton Monte Carlo, brachytherapy, OpenTOPAS as the reference); inverse planning; BNCT; benchmarks and the physics validation suite. Depends only on `rtgaia-geom`, NumPy, SciPy and pydicom; CuPy is the optional `gpu` extra. See its [README](../packages/rtgaia-dosecalc/README.md). |
 | `packages/rtgaia-server` | Python | Production composition: SQL implementations of the core protocols (SQLAlchemy with asyncpg), Alembic migrations, and the `rtgaia-server`, `rtgaia-worker` and `rtgaia-scp` commands. |
 | `packages/rtgaia-testbe` | Python | Test double: synthetic phantoms with known answers, the test API (`/api/v1/_test/*`: load phantoms, push arbitrary messages, inject masks, switch on fault injection), a Python driver for tests, and the `rtgaia-testbe` command (the server plus the test API). |
 | `packages/rtgaia-reslice` | Rust | CPU reslice kernel, built for WebAssembly and as a native library from one source. |
 | `packages/rtgaia-plugin-api` | OpenAPI, JSON Schema | Version 1 of the contract between the host and plugin services. No code. |
 | `packages/rtgaia-plugin-sdk` | Python | Reference plugin SDK, the contract validators that the host also uses, and the `rtgaia-plugin-check` tool. |
 | `apps/viewer` | TypeScript, React 19, Vite 6 | The web application: library page, viewer, administration pages. |
-| `examples/` | Python, TypeScript | Example plugins: a minimal Python service, a UI bundle, and an nnU-Net-family auto-contouring service. |
+| `examples/` | Python, TypeScript | Example plugins: a minimal Python service, a UI bundle, an nnU-Net-family auto-contouring service, and nnInteractive interactive segmentation (also the contouring tool of agents). |
 | `deploy/` | Docker | Dockerfile (Rust, frontend, Python runtime and nginx stages), Compose file, nginx configuration. |
-| `scripts/` | Bash, Python, Node.js | Development stack, kernel build, fixture generation and checks, performance scripts, headless-browser checks. |
+| `scripts/` | Bash, Python, Node.js | Development stack, kernel build, fixture generation and checks, performance scripts, headless-browser checks, dose calculation and registration validation, the MCP server for external agents (`rtgaia-mcp.py`), the demo recorder. |
 
 **Backend rules.** Dependencies point one way, `rtgaia-server` → `rtgaia-core` ← `rtgaia-testbe` (which
-also reuses the server's SQL adapters), on top of `rtgaia-geom`.
+also reuses the server's SQL adapters), on top of `rtgaia-dosecalc` and `rtgaia-geom`. `rtgaia-dosecalc`
+knows nothing about cases, sessions or the API: it reads a calculation package from a directory and writes
+its results to another, so an engine can run in its own process (and be killed) without the application.
 `packages/rtgaia-testbe/tests/test_layering.py` asserts that:
 
 - `rtgaia-core` does not import `rtgaia-server`, `rtgaia-testbe`, SQLAlchemy, Alembic or asyncpg. Every
@@ -141,9 +144,10 @@ modules under `react/modules/`, plugin loading) and `sdk/` (what plugin UI bundl
    points. Outlines carry tens of thousands of coordinates per frame, which cannot go through React state.
 
 `core/scene/ViewerHost.ts` owns the WebAssembly kernel, the voxel store, the scene, the cameras and the
-interaction of every viewport; React talks to it through commands. Feature modules (`doseops`, `dvh`,
-`export`, `layout`, `measure`, `mpr`, `plan`, `reflines`, `registration`, `render3d`, `review`, `roi`,
-`temporal`, plus plugin loading) register panels, tools and layouts with `registerModule()`. Panels get
+interaction of every viewport; React talks to it through commands. Feature modules (`bnct`, `doseops`,
+`dvh`, `export`, `layout`, `measure`, `mpr`, `plan`, `planning`, `reflines`, `registration`, `render3d`,
+`review`, `roi`, `temporal`, plus plugin loading) register panels, tools and layouts with `registerModule()`.
+The Agent panel and its runner are in `react/agent/`. Panels get
 everything through `ViewerApi` (`core/panels/api.ts`): a read-only state snapshot, commands, overlay
 registration and a JSON HTTP helper.
 
@@ -177,6 +181,8 @@ registration and a JSON HTTP helper.
      │ job table · event bus
 ┌────┴─────────────────────────────────────────────────────────────────────┐
 │ rtgaia-worker (jobs; one or more) · rtgaia-scp (DICOM receiver)          │
+│   └─ job subprocesses: rtgaia-dosecalc engines (CUDA through CuPy;       │
+│      OpenTOPAS and Geant4 in docker) · image registration                │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -184,6 +190,11 @@ In development, `scripts/dev.sh` starts `rtgaia-testbe` (the server plus the tes
 server, which proxies `/api`, including the WebSocket, to the backend. The Compose deployment runs nginx
 (built frontend, reverse proxy), one API process, a worker process and PostgreSQL 16; the DICOM receiver
 runs inside the API process or as `rtgaia-scp`.
+
+Two kinds of service are optional and live outside this picture: plugin services (above), and the
+OpenAI-compatible model endpoints that the Agent panel talks to through the API process (a local
+llama.cpp, vLLM or Ollama server, or a cloud provider). External agents connect over MCP with
+`scripts/rtgaia-mcp.py`, which calls the same HTTP API with an agent key.
 
 Without a database, the catalog and the cases live in memory (the library index has a JSON cache),
 authentication is off, and jobs and events stay in the API process. With PostgreSQL (`RTGAIA_DB_URL`),
@@ -313,14 +324,16 @@ version rows go to PostgreSQL and their voxels to the blob store under their con
 - Approvers sign off structures. An approved structure is read-only for everyone until an approver
   reopens it; review events are recorded.
 - `presence` messages show who has the case open and which structure each user is editing.
-- Plugin results and dose-operation results are private to the user who produced them until saved.
+- Results of plugins, dose operations, dose calculation, inverse planning and registration are private to
+  the user who produced them until saved.
 - Roles are ordered viewer < contourer < approver < admin. A middleware maps each method and path to a
   minimum role (`required_role_for` in `rtgaia_core/auth.py`), and routes add object-level checks.
 
 ### Jobs, events and audit
 
-**Jobs** cover export, import, sending to and retrieving from DICOM nodes, plugin runs and DICOM service
-calls. The PostgreSQL queue claims work with `SELECT … FOR UPDATE SKIP LOCKED`; a claimed job holds a
+**Jobs** cover export, import, sending to and retrieving from DICOM nodes, plugin runs, DICOM service
+calls, dose calculation, beam model fitting, inverse planning, knowledge-based goals, BNCT and image
+registration (`HANDLERS` in `rtgaia_core/jobs.py`). The PostgreSQL queue claims work with `SELECT … FOR UPDATE SKIP LOCKED`; a claimed job holds a
 120-second lease that the worker renews every 40 seconds. When a lease expires, for example because a
 worker died, the job returns to the queue, up to three attempts, and results from a superseded attempt
 are rejected. Every write to a job row carries the row version it read; a writer whose copy is out of
@@ -410,6 +423,73 @@ which shares React and `@rtgaia/sdk` with the viewer; it is pinned by digest and
 privileges, so register only plugins you trust. Plugins without a UI get a form generated from their
 parameter schema. See [plugins.md](plugins.md) and [plugin-contract.md](plugin-contract.md).
 
+## Dose calculation and planning
+
+Dose calculation, inverse planning, BNCT and image registration are numerical work that can take minutes
+and use a GPU, so they never run in the API process. Each follows the same three steps:
+
+1. **Prepare** (API process). The route collects what the calculation needs from the case and writes a
+   *calculation package*, a directory under `RTGAIA_DATA_DIR/<kind>/<job>/in`: `input.json` (engine,
+   delivery, grids, CT calibration curve, beam model, options) and NumPy arrays (CT in HU, structure masks,
+   density overrides). Anything it cannot support (an RTPLAN feature, a CT from another space) is refused
+   here with the reasons, before a job exists. The format is described in
+   `rtgaia_dosecalc/package.py`.
+2. **Run** (worker). The job starts a subprocess (`python -m rtgaia_dosecalc run`, `… plan`,
+   `python -m rtgaia_dosecalc.bnct.run`, `python -m rtgaia_core.registration_jobs run`). The subprocess
+   writes `progress.json`, which the worker reads every second and pushes as `job.progress`; cancelling the
+   job kills the subprocess (and the OpenTOPAS container, if any). Results are written to `…/out`, so the
+   worker and the API process must share the data directory.
+3. **Load** (API process). Results become temporary objects visible only to the user who started the
+   job, like plugin results: doses (with per-beam doses hidden by default), suggested plans, a proposed
+   rigid transform or a displacement field. They are saved explicitly (RTDOSE, RTPLAN, REG, the library).
+   The derivation (engine and version, CT curve, beam model, uncertainty) travels with a dose into the
+   saved RTDOSE.
+
+Engines are registered by name in `rtgaia_dosecalc/engines/__init__.py`, which also reports which are
+usable on this machine (`rtgaia-dosecalc engines`): `gpu` (photon and electron Monte Carlo, CUDA compiled
+at run time through CuPy), `cccs` (GPU collapsed cone), `proton`, `brachy` (TG-43, with a GPU Monte Carlo
+option) and `topas` (OpenTOPAS/Geant4 in docker, the reference). The GPU engines take their cross-section
+tables from Geant4 in the OpenTOPAS image, computed once and cached in the data directory. Inverse
+planning uses CCCS for the optimization and the GPU Monte Carlo for the final dose; every plan it suggests
+is marked experimental, in the interface and in exported DICOM. Goals are evaluated with the same
+definitions as the viewer's DVH. Installation, GPU requirements and the beam models are in
+[administration.md](administration.md#dose-calculation-engine).
+
+## Agents
+
+An agent acts **as a person**, never as itself. A user creates an agent key (`rta_…`) that is bound to
+them, with a role cap and optionally read-only; a run of the Agent panel gets a key of its own that is
+revoked when the run ends. Every request made with a key is the user's request "via" the agent
+(`rtgaia_core/agent/grant.py`): the role is the lower of the user's and the key's, the audit log records
+the agent, and structures it creates or changes are marked as the agent's. On top of roles, every
+API route belongs to a function group (`rtgaia_core/agent/policy.py`) that the administrator sets to
+allow, ask each time or deny; dangerous groups (review, delete, export, administration) are off by
+default, and accounts and the agents' own settings are never open to agents. A write route that matches
+no group is an error, and `test_agent.py` checks every route of the application, so a new write route
+must be assigned a group.
+
+There are two ways in:
+
+- **Copilot** (the Agent panel) runs in the user's browser tab (`react/agent/runner.ts`). The tab calls
+  the model through the API process (`POST /api/v1/agent/runs/{id}/chat`), so model keys stay on the
+  server and every call counts against the run's budget. While the agent acts, the tab adds the run's key
+  in the `X-RTGaia-Agent` header to its own API requests, so they are checked and recorded as the
+  agent's. Each model call is independent (what was done so far is in the prompt), so a small local
+  model with a 16k context is enough.
+- **Autopilot** is an external agent (Claude Code, Codex and others) over MCP. It works on the server
+  alone: a background session per run, pictures drawn by the server (`agent/picture.py`, `agent/aim.py`)
+  and nnInteractive driven by the server (`agent/workbench.py`). Closing the browser does not affect it.
+
+Both contour the same way. Organs at risk that the automatic segmentation plugin covers are contoured by
+it in one job (`agent/automodel.py`); everything else is drawn with nnInteractive, and every prompt is
+first *aimed*: the server checks the point on three planes (inside the body, not inside a structure it
+must not overlap) and refuses obvious mistakes before nnInteractive runs. Results are checked with
+numbers (`agent/checks.py`: volume ranges, size, overlaps), because a model's "done" is not evidence.
+Every step (the picture the model saw, its answer, what was done) is a row of the run in
+`agent_run`/`agent_step`, which the viewer polls to show progress and to follow along.
+**Undo what the agent did in this run** reverts the run's structures to their versions before the run
+and deletes what it created, including goal sets, planning jobs and doses when Copilot also planned.
+
 ## Cross-cutting concerns
 
 - **Authentication.** Local accounts (Argon2id hashes); login issues a token signed with HMAC-SHA256 and
@@ -436,6 +516,8 @@ call time (`rtgaia_core/limits.py`). See [SECURITY.md](../SECURITY.md) and [admi
 | A layer kind or renderer | Use `registerLayerKind` and `registerLayerRenderer`, as the dose module (`core/raster/doseModule.ts`) does. |
 | Persistent state | Add a protocol and an in-memory implementation in `rtgaia_core`, a SQL implementation in `rtgaia_server/db`, and an Alembic migration. |
 | An external algorithm | Write a plugin ([plugins.md](plugins.md)). |
+| A dose engine | Implement `run(input, workdir, progress)` in `rtgaia_dosecalc`, register it by name in `rtgaia_dosecalc/engines/__init__.py` and report its availability in `available()`. |
+| An API route | Assign it to an agent function group in `rtgaia_core/agent/policy.py` if it writes; `test_agent.py` fails otherwise. |
 
 ## Testing strategy
 
@@ -458,6 +540,13 @@ call time (`rtgaia_core/limits.py`). See [SECURITY.md](../SECURITY.md) and [admi
   push channel against a real `rtgaia-testbe`.
 - **Database, structure and translation tests** run against PostgreSQL in CI (migrating the schema down
   and up), check the layering rules and frontend boundaries, and check translation coverage.
+- **Dose calculation.** Engine tests compare against analytic answers and published benchmarks (ICCR 2000,
+  IAEA TECDOC-1540, PSTAR) and the GPU engines against OpenTOPAS; they need an NVIDIA GPU and skip without
+  one. `rtgaia-dosecalc physval` is the physics validation suite for particle transport, and
+  `scripts/validate-dosecalc.py` runs recalculation and planning end to end through the API on the
+  public demo cases.
+- **Agents.** `agent-runner.test.ts` runs the Copilot runner against a fake model and viewer; `test_agent.py`
+  covers keys, permissions, runs, the workbench and undo.
 - **Performance gates.** `scripts/perf/ci_gate.py` (backend) and `npm run test:perf` (frontend
   computation) fail when a budget is exceeded; see `scripts/perf/README.md`.
 - **Interface checks.** Headless Chrome scripts check the layout across window sizes, both languages,

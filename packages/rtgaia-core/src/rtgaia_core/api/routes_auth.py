@@ -2,8 +2,8 @@
 
 * `GET  /api/v1/auth/status`      → { mode, bootstrap_needed, user? }
 * `POST /api/v1/auth/bootstrap`   → 只在**沒有任何使用者**時可用：建第一個 admin 並登入
-* `POST /api/v1/auth/login`       → 設 HttpOnly cookie；回 user
-* `POST /api/v1/auth/logout`
+* `POST /api/v1/auth/login`       → 設 HttpOnly cookie；回 user（成功與失敗都寫稽核 `auth.login`／`auth.login_failed`）
+* `POST /api/v1/auth/logout`      → 稽核 `auth.logout`
 * `GET  /api/v1/auth/me`          → 401 沒登入
 * `GET  /api/v1/auth/users`、`POST /api/v1/auth/users`、`PATCH /api/v1/auth/users/{id}`（admin；中介層擋）
 
@@ -17,6 +17,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from .. import retention
+from ..audit_events import new_event
 from ..auth import (
     COOKIE_NAME,
     TOKEN_TTL_SECONDS,
@@ -28,10 +30,29 @@ from ..auth import (
     verify_password,
 )
 from ..i18n import localized_route_class
-from ..limits import run_password
-from .deps import API, AppState, state
+from ..limits import USERNAME_MAX, run_password
+from .deps import API, AppState, AuditUnavailable, state
 
 router = APIRouter(route_class=localized_route_class())  # 錯誤、原因等句子依請求語言翻
+
+
+async def _audit_auth(
+    app: AppState, request: Request, *, user: str, action: str, status: int, detail: dict[str, Any] | None = None
+) -> None:
+    """登入／登出的稽核（一般寫入的中介層排除了 auth：那裡看不到是誰、也不能記請求內容）。"""
+    await app.audit(
+        new_event(
+            user=user[:USERNAME_MAX] or "anonymous",
+            action=action,
+            status=status,
+            object_type="user",
+            object_id=None,
+            case_id=None,
+            client_id=request.headers.get("X-RTGaia-Client"),
+            remote_addr=request.client.host if request.client else None,
+            detail=detail,
+        )
+    )
 
 
 def _set_cookie(response: Response, token: str, *, secure: bool) -> None:
@@ -47,6 +68,7 @@ async def auth_status(request: Request, app: AppState = Depends(state)) -> dict[
         "mode": app.auth_mode,
         "user": principal.to_wire() if principal else None,
         "password_policy": password_policy(),  # 前端表單照這個檢查
+        "trash_days": retention.trash_days(),  # 介面句子（「N 天內可以救回」）用；不是秘密，登入前也給
     }
     if app.auth_mode == "required":
         users = await app.user_store_async()
@@ -93,13 +115,26 @@ async def login(request: Request, response: Response, app: AppState = Depends(st
         raise HTTPException(status_code=400, detail={"code": "AUTH_OFF", "message": "RTGAIA_AUTH=off，不需要登入"})
     body = await request.json()
     users = await app.user_store_async()
-    row, reason = await users.authenticate(str(body.get("username") or ""), str(body.get("password") or ""))
+    username = str(body.get("username") or "")
+    row, reason = await users.authenticate(username, str(body.get("password") or ""))
     if row is None:
         # 帳號不存在與密碼錯回同一個訊息；鎖定與停用要讓人知道
         code = {"locked": "LOCKED", "disabled": "DISABLED"}.get(reason, "BAD_CREDENTIALS")
+        status = 401 if code == "BAD_CREDENTIALS" else 423
+        try:
+            # 失敗的嘗試盡量記（帳號是對方打的字，不一定存在）；稽核寫不進去不改變回應
+            await _audit_auth(app, request, user=username.strip(), action="auth.login_failed", status=status,
+                              detail={"reason": reason})  # fmt: skip
+        except AuditUnavailable:
+            pass
+        raise HTTPException(status_code=status, detail={"code": code, "reason": reason})
+    # 成功登入跟其他寫入一樣：稽核寫不進去就不放行（中介層同一條規則，回 503）
+    try:
+        await _audit_auth(app, request, user=row.username, action="auth.login", status=200)
+    except AuditUnavailable as exc:
         raise HTTPException(
-            status_code=401 if code == "BAD_CREDENTIALS" else 423, detail={"code": code, "reason": reason}
-        )
+            status_code=503, detail={"code": "AUDIT_UNAVAILABLE", "message": "稽核無法記錄，暫時不能登入；請通知管理者"}
+        ) from exc
     token = make_token(row.user_id, app.secret)
     _set_cookie(response, token, secure=request.url.scheme == "https")
     # token 也放 body：WS `?token=`、腳本、與多身分測試用（cookie 是瀏覽器的路）
@@ -107,8 +142,14 @@ async def login(request: Request, response: Response, app: AppState = Depends(st
 
 
 @router.post(API + "/auth/logout")
-async def logout(response: Response) -> dict[str, Any]:
+async def logout(request: Request, response: Response, app: AppState = Depends(state)) -> dict[str, Any]:
     response.delete_cookie(COOKIE_NAME, path="/")
+    principal = getattr(request.state, "principal", None)
+    if app.auth_mode == "required" and principal is not None:
+        try:
+            await _audit_auth(app, request, user=principal.username, action="auth.logout", status=200)
+        except AuditUnavailable:
+            pass  # 登出一定要成功（cookie 已清）
     return {"ok": True}
 
 

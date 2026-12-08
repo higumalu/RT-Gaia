@@ -103,6 +103,8 @@ class DatasetStructure:
     """`(offset_ijk, size_ijk, block)` —— 真實 RTSTRUCT 光柵化後的結果。"""
     interpreted_type: str | None = None
     """`RTROIInterpretedType`（ORGAN / PTV / CTV / GTV / EXTERNAL …）。"""
+    density_override: dict[str, Any] | None = None
+    """密度覆寫（`loaders.rtstruct.density_property` 的格式；劑量計算照它改材質）。"""
     structure_set_id: str | None = None
     """來自哪一套 RTSTRUCT（`Dataset.structure_sets` 的 id）；合成假體為 None。"""
     provenance_source: ProvenanceSource = "model"
@@ -153,8 +155,12 @@ class Dataset:
     `{reg_id, sop_instance_uid, series_date, label, frame_of_reference_uid（fixed）,
     items: [{source_frame_of_reference_uid, matrix_row_major（16）, matrix_type}]}`。"""
     """病例裡的 RTPLAN（選取的 ＋ 載入的劑量參照到的），每個
-    `{series_instance_uid, sop_instance_uid, label, frame_of_reference_uid, path}`。
-    射束在 API 層讀（`loaders/rtplan.py`）。"""
+    `{series_instance_uid, sop_instance_uid, label, frame_of_reference_uid, path, records}`。
+    射束在 API 層讀（`loaders/rtplan.py`）；`records` 是參照這份計畫的照射記錄（RTRECORD，每個 instance 一筆）。"""
+    deformable_registrations: tuple[dict[str, Any], ...] = ()
+    """病例裡載入的 Deformable Spatial Registration（DIR），每個 item 一筆
+    `{reg_id, sop_instance_uid, series_instance_uid, index, path, label, series_date,
+    fixed_frame_of_reference_uid, moving_frame_of_reference_uid}`；位移場用到時才讀（`registration_store`）。"""
 
     @property
     def primary(self) -> DatasetSeries:

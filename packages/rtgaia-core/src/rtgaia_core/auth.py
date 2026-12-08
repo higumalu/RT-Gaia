@@ -90,6 +90,10 @@ class Principal:
     source: Literal["local", "stub"] = "local"
     must_change_password: bool = False
     """管理者建立／重設或批次匯入的臨時密碼 → 登入後必須先改密碼（伺服器端擋其他 API）。"""
+    via: str | None = None
+    """經 agent 操作：`agent:<標籤>`（委派金鑰）。稽核記這個；None ＝ 本人。"""
+    agent: Any = None
+    """`rtgaia_core.agent.grant.AgentGrant`：哪一把金鑰、哪一次執行、唯讀與否。"""
 
     def to_wire(self) -> dict[str, Any]:
         return {
@@ -99,6 +103,7 @@ class Principal:
             "role": self.role,
             "source": self.source,
             "must_change_password": self.must_change_password,
+            "via": self.via,
         }
 
     def at_least(self, role: str) -> bool:
@@ -203,22 +208,48 @@ def required_role_for(method: str, path: str) -> str | None:
         return "admin"  # 封存區只有管理者能看、改、刪
     if path.startswith("/api/v1/storage/integrity"):
         return "admin"  # 完整性巡檢（看、跑、重設基準）是系統管理；容量 status 所有人都能看
+    if path.startswith("/api/v1/audit"):
+        return "contourer"  # 稽核紀錄（每個人的登入與操作）：檢視者不需要、也不給看
     if path.startswith("/api/v1/trash/library"):
         return "admin"  # 資料頁移除的 DICOM：跟 DELETE /catalog 一樣只有管理者
+    if path == "/api/v1/ct-calibrations/preview":
+        return "viewer"  # 只檢查點表、回畫圖用的取樣，不存
+    if (
+        path.startswith("/api/v1/ct-calibrations")
+        and method not in ("GET", "HEAD", "OPTIONS")
+        and path != "/api/v1/ct-calibrations/preview"
+    ):
+        return "admin"  # CT 校正曲線是劑量計算的設定：新增、啟用、停用、刪都是管理者；預覽只是檢查與畫圖
+    if path.startswith("/api/v1/support-devices") and method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"  # 床板與固定裝置的模型庫是劑量計算的設定；放進病例是一般使用
+    if path == "/api/v1/beam-data/parse-csv":
+        return "viewer"  # 只解析、檢查，不存
+    if path.startswith("/api/v1/dosecalc/beam-models") and method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"  # 射束模型的擬合、啟用、停用、刪：管理者（劑量計算用哪個模型）
+    if path.startswith("/api/v1/beam-data") and method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"  # 射束資料是劑量計算的依據：新增、改、鎖定、刪都是管理者
+    if path.startswith("/api/v1/planning/templates") and method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"  # 逆向計畫的科部模板：管理者
+    if path.startswith("/api/v1/planning/kbp") and method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"  # 知識導向計畫的模型（從資料庫的計畫建）：管理者
     if method == "DELETE" and path.startswith("/api/v1/catalog/"):
         return "admin"  # 從資料庫移除資料（2026-09-15）：只有管理者
     if (
         path.startswith("/api/v1/dimse/nodes")
         and method not in ("GET", "HEAD", "OPTIONS")
-        and not path.endswith(("/echo", "/probe", "/find", "/retrieve", "/send"))
+        and not path.endswith(("/echo", "/probe", "/find", "/retrieve", "/send", "/service-call"))
     ):
-        return "admin"  # 節點設定是系統設定；echo／probe／find／retrieve／send 是使用
+        return "admin"  # 節點設定是系統設定；echo／probe／find／retrieve／send／service-call 是使用
+    if path.startswith("/api/v1/agent/"):
+        return "viewer"  # agent 的設定讀取、金鑰、執行：登入就能進，能不能用由路由依設定檔的 min_role 判
     if path in ("/healthz", "/readyz", "/docs", "/openapi.json", "/redoc") or path.startswith("/api/v1/auth/"):
         return None
     if _is_plugin_callback(path) or path == "/api/v1/plugins/register":
         return None  # plugin 回呼以 job token 認、自我登錄以 registration token 認
-    if path.startswith("/api/v1/plugins") and method not in ("GET", "HEAD", "OPTIONS") and not _is_plugin_use(path):
-        return "admin"  # 登錄／改／刪／refresh 是系統設定
+    if path.startswith("/api/v1/plugins") and method not in ("GET", "HEAD", "OPTIONS"):
+        # 登錄／改／刪／refresh 是系統設定；run／取消／KV 的門檻是 manifest 的 `required_role`（可以是 viewer），
+        # 由路由判 —— 這裡只要求登入，否則 viewer 永遠過不了一般「非 GET 至少 contourer」那條
+        return "viewer" if _is_plugin_use(path) else "admin"
     if not path.startswith("/api/v1/"):
         return None
     if method in ("GET", "HEAD", "OPTIONS"):
@@ -233,6 +264,9 @@ def required_role_for(method: str, path: str) -> str | None:
         return "viewer"
     # 劑量運算的暫存結果只有自己看得到、關掉就沒了 —— 看得到劑量的人就能算、能丟；
     # 存成 RTDOSE（/dose/{id}/save）跟 RS 匯出同門檻
-    if "/dose-ops" in path and path.startswith("/api/v1/studies/"):
+    if ("/dose-ops" in path or "/dosecalc" in path) and path.startswith("/api/v1/studies/"):
+        return "viewer"
+    # 逆向計畫（實驗用）：條件組、情境、評估、最佳化都是個人的工作，不改臨床資料（存成 RTPLAN 另外把關）
+    if "/planning" in path and path.startswith("/api/v1/studies/") and not path.endswith("/save"):
         return "viewer"
     return "contourer"

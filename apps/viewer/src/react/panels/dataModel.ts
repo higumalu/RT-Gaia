@@ -15,6 +15,10 @@ export interface FrameGroupView {
   readonly role: 'primary' | 'secondary' | 'unknown';
   readonly images: readonly Layer[];
   readonly doses: readonly Layer[];
+  /** γ 比較的結果（不是劑量，另列）。 */
+  readonly gammas: readonly Layer[];
+  /** 劑量計算的統計不確定度（不是劑量，另列）。 */
+  readonly uncertainties: readonly Layer[];
   readonly masks: readonly Layer[];
   /** 群組標題：`CBCT 2026-06-17 ART_Pelvic…`（取自第一個影像 layer 的 seriesMeta）。 */
   readonly title: string;
@@ -32,11 +36,11 @@ function formatDate(d: string): string {
 
 /** 依 FoR 分組；primary 在前，其餘照第一個影像的日期。 */
 export function groupLayersByFrame(layers: readonly Layer[], frameGroups: readonly FrameGroup[]): FrameGroupView[] {
-  const byFor = new Map<string, { images: Layer[]; doses: Layer[]; masks: Layer[] }>();
+  const byFor = new Map<string, { images: Layer[]; doses: Layer[]; gammas: Layer[]; uncertainties: Layer[]; masks: Layer[] }>();
   const ensure = (uid: string) => {
     let g = byFor.get(uid);
     if (g === undefined) {
-      g = { images: [], doses: [], masks: [] };
+      g = { images: [], doses: [], gammas: [], uncertainties: [], masks: [] };
       byFor.set(uid, g);
     }
     return g;
@@ -46,6 +50,8 @@ export function groupLayersByFrame(layers: readonly Layer[], frameGroups: readon
     const g = ensure(layer.frameOfReferenceUid);
     if (layer.kind === 'image') g.images.push(layer);
     else if (layer.kind === 'dose') g.doses.push(layer);
+    else if (layer.kind === 'gamma') g.gammas.push(layer);
+    else if (layer.kind === 'uncertainty' || layer.kind === 'displacement' || layer.kind === 'letd') g.uncertainties.push(layer); // 不是劑量的純量圖
     else if (layer.kind === 'mask') g.masks.push(layer);
   }
   const views: FrameGroupView[] = [];
@@ -62,6 +68,8 @@ export function groupLayersByFrame(layers: readonly Layer[], frameGroups: readon
       role: fg?.role ?? 'unknown',
       images: g.images,
       doses: g.doses,
+      gammas: g.gammas,
+      uncertainties: g.uncertainties,
       masks: g.masks,
       title: [modality, date].filter(Boolean).join(' ') || first?.label || uid.slice(-12),
       subtitle: desc,
@@ -124,7 +132,7 @@ export function registrationBadge(fg: FrameGroup | null, disabled: boolean, pend
   if (pending) {
     return { kind: 'pending', text: `${t('微調未提交')} · Δ(${shift}) mm`, detail: t('對位面板的微調還沒提交；重新整理或關閉病例會回到原本的對位'), canToggle: true };
   }
-  const source = reg!.source === 'manual' ? `${t('手動')} · ` : '';
+  const source = reg!.source === 'manual' ? `${t('手動')} · ` : reg!.source === 'auto' ? `${t('自動')} · ` : '';
   return {
     kind: 'registered',
     text: `${source}${matrix}`,

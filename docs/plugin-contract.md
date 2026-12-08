@@ -590,7 +590,7 @@ Endpoints under `/api/v1` on the host, used by the viewer, by UI bundles through
 | PATCH | `/plugins/{plugin_id}` | Admin | Change `enabled`, `token`, `endpoint`, `allow_licenses`, or `artifact_origins` |
 | DELETE | `/plugins/{plugin_id}` | Admin | Remove → `204` |
 | POST | `/plugins/{plugin_id}/refresh` | Admin | Run the health and version check now |
-| POST | `/plugins/{plugin_id}/run` | Role ≥ `required_role` and ≥ `contourer` | Start a job |
+| POST | `/plugins/{plugin_id}/run` | Role ≥ `required_role` | Start a job |
 | DELETE | `/plugins/{plugin_id}/jobs/{job_id}` | The user who started the job, or an admin | Cancel → `204` |
 | GET | `/jobs/{job_id}` | Any user | Job status and result summary |
 | GET, PUT, DELETE | `/plugins/{plugin_id}/kv/{key}` | Role ≥ `required_role` | [KV storage](#kv-storage) |
@@ -690,7 +690,7 @@ When anything about a registered plugin changes (registration, version, or statu
 
 ### Runtime API
 
-`register(sdk)` receives the same module that `import ... from '@rtgaia/sdk'` resolves to. At runtime it exports `registerModule`, `registerLayout`, `hasLayout`, `useViewerApi`, the localization functions `registerMessages`, `t`, `msg` and `getLang` (since `0.1.1`), and `SDK_VERSION`; everything else is TypeScript types. The type definitions are in [`apps/viewer/src/sdk/index.ts`](../apps/viewer/src/sdk/index.ts). `@rtgaia/sdk` is not published as an npm package; build against that file from a checkout. The current SDK version is `0.1.1`.
+`register(sdk)` receives the same module that `import ... from '@rtgaia/sdk'` resolves to. At runtime it exports `registerModule`, `registerLayout`, `hasLayout`, `useViewerApi`, the localization functions `registerMessages`, `t`, `msg` and `getLang` (since `0.1.1`), the command functions `registerCommand`, `listCommands`, `runCommand` and the `CommandError` class (since `0.1.3`), and `SDK_VERSION`; everything else is TypeScript types. The type definitions are in [`apps/viewer/src/sdk/index.ts`](../apps/viewer/src/sdk/index.ts). `@rtgaia/sdk` is not published as an npm package; build against that file from a checkout. The current SDK version is `0.1.3`.
 
 `registerModule(manifest)` takes:
 
@@ -714,6 +714,10 @@ A panel component receives `{ api }`:
 
 `api.http` has no `PUT` helper. To write KV values from a bundle, call `fetch('/api/v1/plugins/<id>/kv/<key>', { method: 'PUT', ... })`; the request runs with the user's session. The SDK does not expose server push events to bundles; poll `GET /api/v1/jobs/{job_id}` to follow a job, and call `api.commands.refreshStructureSets()` and `api.commands.refreshStructures()` after it finishes.
 
+A tool registration (`tools`) is a `ToolPlugin`: `id`, `label`, `icon`, `cursor`, optionally `requiresMode` (list it in the toolbar only while that mode is on, for example `plugin:<id>`), `hotkey`, `appliesTo`, and `activate(ctx)`, which returns the handlers for pointer and key events. The `ToolContext` converts between canvas pixels and LPS millimeters, gives the MaskGrid and frame group of each FoR, and edits structures: `applyPatch` writes a block of voxels locally, `endStroke(label)` makes everything since the last call one undo step and saves it, as the brush does. Check `isEditable(structureId)` before writing. Since `0.1.2` a tool can also read a structure's local mask: `maskRevision(structureId, frameIndex)` returns a number that grows with every local change (edits, undo and redo, a newer version from the server), and `readMask(structureId, frameIndex)` returns a copy of the mask's bounding block (`offsetIjk`, `sizeIjk`, `voxels` in `(k, j, i)` order) with its revision. Both return `null` while the mask is not loaded.
+
+A command registration (`commands`, since `0.1.3`) is a `CommandSpec`: `id` (`<module>.<action>`), `title`, `description` and `params` (a JSON Schema object) written for a language model, `group` (one of the agent function groups: `case`, `structures`, `plugins`, `dose`, `planning`, `registration`, `library`, or the dangerous `review`, `delete`, `export`, `admin`), `write` (whether it changes data), and `run(args, api)`, which may be async and throws `CommandError(code, message)` on failure. Agents in the Agent panel use registered commands under the administrator's permissions for the group. Inside `run`, `api.commands.toolContext(viewportId)` returns the same `ToolContext` a tool gets, `api.commands.captureViewport(viewportId)` a picture of a viewport, and `api.commands.sliceNav` and `goToSlice` read and move a viewport's slice.
+
 An overlay painter is `{ id, order?, viewportId?, paint(ctx), dispose? }`; `viewportId` defaults to `'*'` (all 2D viewports). `paint` receives a 2D canvas context that is saved and restored around the call, the canvas `width` and `height`, the `camera`, the render `quality`, `project(world)` (LPS mm to canvas pixels), and `signedDistanceMm(world)` (distance from the current plane). Do not allocate buffers, make network requests, or change layers inside `paint`, and always convert with `project()`. A painter that throws is disabled until it is registered again.
 
 A panel that throws while rendering is replaced by an error message; the rest of the viewer keeps working. This is fault isolation, not a security boundary.
@@ -728,7 +732,7 @@ A panel that throws while rendering is replaced by an error message; the rest of
 - **Downloads.** Artifact downloads are limited to approved origins and safe addresses (see [Artifact downloads](#artifact-downloads)), so a plugin cannot make the host fetch arbitrary URLs.
 - **Licenses.** Code licenses must be on the allow-list or explicitly allowed by an administrator; SOUP, including model-weight licenses, is shown to administrators.
 
-The Python SDK, when `RTGAIA_PLUGIN_TOKEN` is set, checks the bearer token on the contract endpoints (`/manifest`, `/health`, `/run`, `/jobs/...`). It serves `/artifacts/...` and `/ui/...` without checking the token, and its `require_role()` helper for custom endpoints checks only the identity headers. Without `RTGAIA_PLUGIN_TOKEN` it checks nothing, which is suitable for local development only.
+The Python SDK, when `RTGAIA_PLUGIN_TOKEN` is set, checks the bearer token on the contract endpoints (`/manifest`, `/health`, `/run`, `/jobs/...`) and on `/artifacts/...`, and its `require_role()` helper for custom endpoints checks the token before it trusts the identity headers. `/ui/...` is served without the token. Without `RTGAIA_PLUGIN_TOKEN` it checks nothing, which is suitable for local development only.
 
 Audit events written for plugins:
 
@@ -816,7 +820,7 @@ Error bodies carry `code` and `message` (and `pointer` where available) either a
 - **Contract.** `api_version` is `"1"` and `bundle_version` is `"1"`; the host accepts no other values. The OpenAPI document is version `1.0.0`. Changes that only add optional fields, encodings, capabilities, or callbacks keep `api_version`; a change that would make existing plugins fail requires a new `api_version`.
 - **Plugin versions.** Every artifact a plugin produces is traced to `<id>@<version>`. The host compares the `version` in each `/health` response with the registered one. On a change it fetches the manifest again, validates it, checks that `id` did not change, pins the UI bundle digest again, writes `plugin.version` to the audit log, and notifies open viewer pages, which offer a reload. If the new manifest fails validation, the plugin's status becomes `version-mismatch`, or `license` for a license problem.
 - **Upgrades.** Rule B1 compares against the version the host has registered when a bundle arrives. A bundle produced by a different version than the registered one, for example by a job that was running across an upgrade, is rejected. Upgrade plugins while no jobs are running.
-- **UI SDK.** The bundle's `sdkVersion` range is matched against the host's `@rtgaia/sdk` version (`SDK_VERSION`, currently `0.1.1`). Supported range forms: exact (`1.2.3` or `=1.2.3`), `^`, `~`, `>=`, and `*`. For `0.x` versions, `^` matches only the same minor version.
+- **UI SDK.** The bundle's `sdkVersion` range is matched against the host's `@rtgaia/sdk` version (`SDK_VERSION`, currently `0.1.3`). Supported range forms: exact (`1.2.3` or `=1.2.3`), `^`, `~`, `>=`, and `*`. For `0.x` versions, `^` matches only the same minor version.
 
 ## Conformance
 

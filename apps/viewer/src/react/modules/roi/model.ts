@@ -7,7 +7,7 @@ import type { OpDescriptor } from '../../../core';
 import { msg, t } from '../../../core/i18n';
 
 /** 後端 `x-ui-widget` 的封閉清單（`ops.py` 的詞彙表）。 */
-export type UiWidget = 'number' | 'integer' | 'boolean' | 'enum' | 'structure-picker' | 'slice-range' | 'hu-range' | 'seed' | 'bbox';
+export type UiWidget = 'number' | 'integer' | 'boolean' | 'enum' | 'structure-picker' | 'structure-list' | 'slice-range' | 'hu-range' | 'seed' | 'bbox';
 
 export interface OpField {
   readonly name: string;
@@ -17,14 +17,16 @@ export interface OpField {
   readonly default: unknown;
   readonly enumValues?: readonly unknown[];
   readonly unit?: string;
+  /** 陣列（structure-list）至少要選幾個。 */
+  readonly minItems?: number;
 }
 
-/** schema → 欄位清單（不認識的 widget 退回 `number`／`enum`／`boolean` 的合理推斷）。 */
+/** schema → 欄位清單（不認識的 widget 退回 `number`／`enum`／`boolean` 的合理推斷；`x-hidden` 的是舊寫法，不顯示）。 */
 export function fieldsOf(op: OpDescriptor): OpField[] {
   const schema = op.paramsSchema;
   const props = (schema['properties'] as Record<string, Record<string, unknown>> | undefined) ?? {};
   const required = new Set((schema['required'] as string[] | undefined) ?? []);
-  return Object.entries(props).map(([name, p]) => {
+  return Object.entries(props).filter(([, p]) => p['x-hidden'] !== true).map(([name, p]) => {
     const declared = p['x-ui-widget'] as UiWidget | undefined;
     const widget: UiWidget =
       declared ?? (p['enum'] ? 'enum' : p['type'] === 'boolean' ? 'boolean' : p['type'] === 'integer' ? 'integer' : 'number');
@@ -37,6 +39,7 @@ export function fieldsOf(op: OpDescriptor): OpField[] {
       default: p['default'],
       ...(p['enum'] ? { enumValues: p['enum'] as unknown[] } : {}),
       ...(unit ? { unit } : {}),
+      ...(typeof p['minItems'] === 'number' ? { minItems: p['minItems'] } : {}),
     };
   });
 }
@@ -48,6 +51,7 @@ export function defaultParams(op: OpDescriptor): Record<string, unknown> {
     if (f.default !== undefined) out[f.name] = f.default;
     else if (f.widget === 'boolean') out[f.name] = false;
     else if (f.widget === 'hu-range') out[f.name] = [-200, 300];
+    else if (f.widget === 'structure-list') out[f.name] = [];
     else if (f.widget === 'enum' && f.enumValues?.length) out[f.name] = f.enumValues[0];
   }
   return out;
@@ -56,7 +60,11 @@ export function defaultParams(op: OpDescriptor): Record<string, unknown> {
 /** 送出前檢查必填欄位；回缺的欄位名。 */
 export function missingRequired(op: OpDescriptor, params: Record<string, unknown>): string[] {
   return fieldsOf(op)
-    .filter((f) => f.required && (params[f.name] === undefined || params[f.name] === null || params[f.name] === ''))
+    .filter((f) => {
+      const v = params[f.name];
+      if (f.minItems !== undefined && (!Array.isArray(v) || v.length < f.minItems)) return true;
+      return f.required && (v === undefined || v === null || v === '');
+    })
     .map((f) => f.title);
 }
 
@@ -111,4 +119,23 @@ export function tg263Text(s: Record<string, unknown> | null): string {
   const suggestion = typeof s['suggestion'] === 'string' ? s['suggestion'] : null;
   if (!matched && !suggestion) return '';
   return suggestion ? t('TG-263 建議：{suggestion}{p1}', { suggestion, p1: matched ? t('（比對到 {matched}）', { matched }) : '' }) : t('TG-263：比對到 {matched}', { matched });
+}
+
+
+/** 植入物與裝置的材料（材料覆寫；跟後端 `ct_calibration.IMPLANT_MATERIALS` 同一張表、同一個順序）。 */
+export const IMPLANT_MATERIALS: readonly { readonly key: string; readonly label: string; readonly density: number }[] = [
+  { key: 'titanium', label: msg('鈦'), density: 4.51 },
+  { key: 'ti6al4v', label: msg('鈦合金 Ti-6Al-4V'), density: 4.43 },
+  { key: 'steel316l', label: msg('不鏽鋼 316L'), density: 8.0 },
+  { key: 'cocrmo', label: msg('鈷鉻鉬合金'), density: 8.3 },
+  { key: 'gold', label: msg('金'), density: 19.32 },
+  { key: 'pmma', label: msg('壓克力（PMMA）'), density: 1.19 },
+  { key: 'silicone', label: msg('矽膠（PDMS）'), density: 0.97 },
+  { key: 'carbonfibre', label: msg('碳纖維複合材'), density: 1.5 },
+  { key: 'pmifoam', label: msg('PMI 泡棉（床板芯）'), density: 0.052 },
+];
+
+export function implantLabel(key: string | undefined): string {
+  const m = IMPLANT_MATERIALS.find((x) => x.key === key);
+  return m ? t(m.label) : (key ?? '');
 }

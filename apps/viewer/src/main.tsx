@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 
 import { registerCoreBuiltins } from './core';
 import { exposeHostSingletons } from './sdk/expose';
+import { installAgentFetch } from './core/transport/agentHeader';
 import { App } from './react/components/App';
 import './styles.css';
 import { ensureLang, getLang, installLanguageHeader, msg } from './core/i18n';
@@ -21,6 +22,8 @@ registerCoreBuiltins();
 exposeHostSingletons();
 // API 請求帶介面語言（後端依它翻訊息）
 installLanguageHeader();
+// agent 動手時請求帶它的金鑰（沒在跑就不帶）
+installAgentFetch();
 
 const container = document.getElementById('root');
 if (container === null) throw new Error(msg('#root 不存在'));

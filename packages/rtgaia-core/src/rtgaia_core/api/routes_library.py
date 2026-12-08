@@ -81,6 +81,10 @@ async def current_session(request: Request, app: AppState = Depends(state)) -> d
     me = actor(request)
     store = app.store
     session = None
+    # 伺服器端的 agent（無頭瀏覽器帶這次執行的金鑰）：它自己的背景 session
+    grant = getattr(getattr(request.state, "principal", None), "agent", None)
+    if grant is not None and grant.run_id and store.slot_session(me, grant.run_id) is not None:
+        return store.slot_session(me, grant.run_id).scene()  # type: ignore[union-attr]
     if me and me in store._current_by_user and store._current_by_user[me] in store._sessions:
         session = store._sessions[store._current_by_user[me]]
     elif app.auth_mode == "off":

@@ -103,12 +103,37 @@ The kernel has no third-party crate dependencies.
 | `postgres:16` | Database service in `deploy/docker-compose.yml` | PostgreSQL License |
 | `rust:1.83-bookworm, node:22-bookworm` | Build stages only; not part of the shipped images | MIT / Apache-2.0 (Rust), MIT (Node.js) |
 
+## Data shipped with RT-Gaia
+
+- **Public beam data.** `rtgaia_dosecalc/public_beam_data/` reproduces tables from ten open-access articles: in
+  the Journal of Applied Clinical Medical Physics, Beyer 2013, Njeh 2015 and Narayanasamy 2016 (CC BY 3.0) and
+  Akino 2020, Gao 2019, Lim 2019, Tanaka 2020 and Al-Aseebee 2026 (CC BY 4.0); in the Journal of Radiation Research,
+  Isono 2020 (CC BY 4.0); in PLOS ONE, Han 2025 (CC BY 4.0). Photon data are in that directory, electron data in
+  `electron/` and enhanced dynamic wedge factors in `edw/`, with unit conversions and the other changes listed in
+  the `NOTICE` file. Each measurement names the table, row and column it comes from. The dynamic wedge coefficients
+  in `rtgaia_dosecalc/edw.py` are fitted to the Njeh 2015 factors.
+  The electron demo models in `rtgaia_dosecalc/electron_models/` are fitted to the Narayanasamy 2016 data and name
+  it in their `fit.reference`.
+
 ## Not bundled
 
+- **OpenTOPAS and Geant4.** The Monte Carlo dose engine runs the official OpenTOPAS container image
+  (`opentopas/opentopas`, OpenTOPAS under the MIT license), which contains Geant4 (Geant4 Software License 1.0)
+  and GDCM. The image and the Geant4 datasets are pulled and installed by the administrator; they are not part
+  of the RT-Gaia images. The GPU Monte Carlo engine builds its cross-section and stopping-power tables with the
+  same Geant4 inside that image. This product includes software developed by Members of the Geant4
+  Collaboration (http://cern.ch/geant4).
+- **GPU Monte Carlo (optional).** The `gpu` extra of `rtgaia-dosecalc` installs CuPy (MIT) with the NVIDIA CUDA
+  runtime and NVRTC wheels (NVIDIA Software License Agreement); it is not installed in the RT-Gaia images.
+- **Physics data.** The built-in CT calibration uses values from Schneider, Bortfeld and Schlegel (Phys Med Biol
+  2000;45:459) as tabulated in OpenTOPAS (`examples/Patient/HUtoMaterialSchneider.txt`, MIT). The demo 6 MV beam
+  model uses the Mohan, Chui and Lidofsky 6 MV spectrum (Med Phys 1985;12:592) as tabulated in EGSnrc
+  (`mohan6.spectrum`).
 - **Example plugins** under `examples/` have their own dependencies. `examples/plugin-nnunet` installs
   nnU-Net, PyTorch and TotalSegmentator at plugin build time and downloads model weights at run time;
-  some TotalSegmentator tasks are licensed for non-commercial use only. Check the upstream licenses
-  before deploying a plugin.
+  some TotalSegmentator tasks are licensed for non-commercial use only. `examples/plugin-nninteractive`
+  installs nnInteractive and PyTorch and downloads the nnInteractive weights at run time; the weights are
+  licensed CC BY-NC-SA 4.0 (non-commercial). Check the upstream licenses before deploying a plugin.
 - **Demo and test data** are not part of the repository. Public datasets used for demonstrations are
   credited in the README.
 

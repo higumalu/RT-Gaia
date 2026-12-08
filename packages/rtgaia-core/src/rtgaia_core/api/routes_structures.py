@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -91,6 +92,42 @@ async def announce_new_work_set(app: AppState, session: Any, sets_before: int) -
     """
     if len(session.case.structure_sets) != sets_before:
         await push_case(app, session, "structure_sets.changed", {"caseId": session.case.case_id})
+
+
+DENSITY_LIMITS = {"REL_ELEC_DENSITY": 20.0, "MASS_DENSITY": 25.0, "REL_MASS_DENSITY": 25.0}
+"""密度覆寫的上限（相對電子密度、g/cm³）：比最重的植入物（金、鉑 ~21 g/cm³）再大一點；超過多半是單位填錯。"""
+
+
+def density_override_of(raw: Any) -> dict[str, Any] | None:
+    """使用者設的密度覆寫：`{property, value}` 或 null（清掉）；材料覆寫 `{property: MATERIAL, material, value?}`
+    （`material` 是植入物材料的代號，`value` 是密度 g/cm³，沒給用材料表的）。"""
+    from rtgaia_dosecalc.ct_calibration import IMPLANT_MATERIALS
+
+    if raw is None:
+        return None
+    prop = str((raw or {}).get("property") or "").strip().upper() if isinstance(raw, dict) else ""
+    if prop == "MATERIAL":
+        key = str(raw.get("material") or "")
+        if key not in IMPLANT_MATERIALS:
+            keys = "、".join(IMPLANT_MATERIALS)
+            msg = f"材料覆寫要有材料表裡的 material（{keys}）"
+            raise HTTPException(status_code=422, detail={"code": "BAD_DENSITY_OVERRIDE", "message": translate(msg)})
+        try:
+            dens = float(raw.get("value") if raw.get("value") is not None else IMPLANT_MATERIALS[key]["density"])
+        except (TypeError, ValueError):
+            dens = float("nan")
+        if not 0.0 < dens <= DENSITY_LIMITS["MASS_DENSITY"]:
+            msg = "材料覆寫的密度要是正的、不超過 25 g/cm³"
+            raise HTTPException(status_code=422, detail={"code": "BAD_DENSITY_OVERRIDE", "message": translate(msg)})
+        return {"property": "MATERIAL", "material": key, "value": dens, "source": "user"}
+    try:
+        value = float(raw.get("value")) if isinstance(raw, dict) else float("nan")
+    except (TypeError, ValueError):
+        value = float("nan")
+    if prop not in DENSITY_LIMITS or not (0.0 < value <= DENSITY_LIMITS[prop]):
+        msg = "密度覆寫要有 property（REL_ELEC_DENSITY、MASS_DENSITY 或 REL_MASS_DENSITY）與正的 value（不超過上限）"
+        raise HTTPException(status_code=422, detail={"code": "BAD_DENSITY_OVERRIDE", "message": translate(msg)})
+    return {"property": prop, "value": value, "source": "user"}
 
 
 @router.get(API + "/studies/{study_id}/structures")
@@ -236,6 +273,7 @@ async def edit_structure(structure_id: str, request: Request, app: AppState = De
         )
     except ConflictError as exc:
         return _conflict(exc.content_hash, exc.reason, str(exc))
+    _note_human_edit(st, request)
 
     await push_case(
         app,
@@ -253,6 +291,44 @@ async def edit_structure(structure_id: str, request: Request, app: AppState = De
         "version_id": st.head.version_id,
         "version_count": len(st.versions),
     }
+
+
+def _agent_marker(request: Request) -> dict[str, Any] | None:
+    """經 agent 建的結構記下是哪一次執行、哪個 agent（結構清單的「AI」標記）。"""
+    principal = getattr(request.state, "principal", None)
+    grant = getattr(principal, "agent", None)
+    if grant is None:
+        return None
+    from ..agent.store import now
+
+    return {"run_id": grant.run_id, "label": grant.label, "profile_id": grant.profile_id, "at": now()}
+
+
+def _note_human_edit(st: Any, request: Request) -> None:
+    """誰改的留在結構上（審閱表與清單的徽章）：
+    * agent 畫的被人改過 → `human_edited`（「AI＋人」）；
+    * 人畫的（或匯入的）被 agent 改過 → 補上 agent 標記、`agent_edited`（「AI 改過」）；
+    * 經 agent 的這一版，版本的備註記 `agent:<執行或金鑰>`
+      （版本鏈看得出哪幾版是 agent 做的，也是「復原這次執行」的依據）。
+    """
+    principal = getattr(request.state, "principal", None)
+    grant = getattr(principal, "agent", None)
+    if grant is None:
+        if st.agent and not st.agent.get("human_edited"):
+            st.agent = {**st.agent, "human_edited": True, "edited_by": actor(request)}
+        return
+    if not st.agent:
+        st.agent = {**(_agent_marker(request) or {}), "agent_edited": True}
+    if st.versions:
+        head = st.versions[-1]
+        tag = agent_version_tag(grant.run_id or grant.token_id)
+        if not head.note.startswith(tag):
+            st.versions[-1] = replace(head, note=f"{tag} {head.note}".strip())
+
+
+def agent_version_tag(run_or_token_id: str) -> str:
+    """版本備註的前綴：哪一次執行（介面裡的 agent）或哪一把金鑰（外部 agent）。"""
+    return f"agent:{run_or_token_id}"
 
 
 def _approved_locked(session: Any, structure_id: str, frame: int | None) -> bool:
@@ -343,7 +419,11 @@ async def postprocess(structure_id: str, request: Request, app: AppState = Depen
     ctx = OpContext(other_mask=other_mask, image=image_for_structure)
     # SimpleITK 在執行緒跑 —— 別讓一個人的 region_grow 卡住其他人的影像請求
     # 填洞、去離島、平滑只在結構的外接方塊上跑（`ops.run_op`）
-    result = await asyncio.to_thread(run_op, op, st.dense(grid), grid, dict(body.get("params") or {}), ctx)
+    try:
+        result = await asyncio.to_thread(run_op, op, st.dense(grid), grid, dict(body.get("params") or {}), ctx)
+    except ValueError as exc:
+        # 參數不對（邊距超過範圍、布林沒選結構）→ 說清楚是參數的問題，不是伺服器壞了
+        raise HTTPException(status_code=422, detail={"code": "BAD_PARAMS", "message": translate(str(exc))}) from exc
 
     parent = st.content_hash
     st.replace_dense(
@@ -357,6 +437,7 @@ async def postprocess(structure_id: str, request: Request, app: AppState = Depen
         user=actor(request),
         note=op.op_id,
     )
+    _note_human_edit(st, request)
     await push_case(
         app,
         session,
@@ -411,6 +492,8 @@ async def create_structure(study_id: str, request: Request, app: AppState = Depe
         status="under_review",
         tg263_code=body.get("tg263_code"),
         interpreted_type=(str(body["interpreted_type"]).upper() if body.get("interpreted_type") else None),
+        density_override=density_override_of(body.get("density_override")),
+        agent=_agent_marker(request),
         structure_set_id=structure_set_id,
         created_by=actor(request),
         updated_by=actor(request),
@@ -541,6 +624,8 @@ async def update_structure(structure_id: str, request: Request, app: AppState = 
             st.tg263_code = body["tg263_code"]
         if "interpreted_type" in body:
             st.interpreted_type = str(body["interpreted_type"]).upper() if body["interpreted_type"] else None
+        if "density_override" in body:
+            st.density_override = density_override_of(body["density_override"])
         st.updated_by = actor(request)
     session.case.touch()
     layer = next(x for x in session.layers() if x["contentRef"] == structure_id)
@@ -560,8 +645,14 @@ async def delete_structure(structure_id: str, request: Request, app: AppState = 
     if not keys:
         raise HTTPException(status_code=404, detail={"code": "NO_STRUCTURE", "structure_id": structure_id})
     _require_editable(session, session.structures[keys[0]], request)
+    await delete_structure_keys(app, session, structure_id, user=actor(request))
+    return Response(status_code=204)
+
+
+async def delete_structure_keys(app: AppState, session: Any, structure_id: str, *, user: str, note: str = "") -> None:
+    """刪掉一個結構的所有相位（進暫存區／封存區）、留簽核事件、推 `layer.remove`。呼叫端先查過能不能改。"""
     session.case.retired_structure_ids.add(structure_id)  # 進暫存區／封存區，id 不可再用
-    for k in keys:
+    for k in [k for k in session.structures if k[0] == structure_id]:
         st = session.structures.pop(k, None)
         if st is not None:
             session.case.record_review(
@@ -569,13 +660,12 @@ async def delete_structure(structure_id: str, request: Request, app: AppState = 
                 frame_index=k[1],
                 from_status=st.status,
                 to_status="deleted",
-                note="",
-                user=actor(request),
+                note=note,
+                user=user,
                 structure_name=st.name,
             )
     session.layer_overrides.pop(f"mask:{structure_id}", None)
     await push_case(app, session, "layer.remove", {"layerId": f"mask:{structure_id}"})
-    return Response(status_code=204)
 
 
 @router.post(API + "/structures/{structure_id}/copy", status_code=201)
@@ -612,6 +702,7 @@ async def copy_structure(structure_id: str, request: Request, app: AppState = De
             status="under_review",
             tg263_code=src.tg263_code,
             interpreted_type=src.interpreted_type,
+            density_override=src.density_override,
             default_visible=True,
             temporal_group_id=src.temporal_group_id,
             frame_index=src.frame_index,
@@ -716,6 +807,7 @@ async def revert_structure(structure_id: str, request: Request, app: AppState = 
         v = st.revert_to(str(body["version_id"]), user=actor(request), note=str(body.get("note") or ""))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "NO_VERSION", "message": str(exc)}) from exc
+    _note_human_edit(st, request)
     session.case.touch()
     await push_case(
         app,

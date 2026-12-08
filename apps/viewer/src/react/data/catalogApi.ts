@@ -123,7 +123,7 @@ export interface TemporalCandidate {
   readonly warnings: readonly string[];
 }
 
-export type RtKind = 'rtstruct' | 'reg' | 'plan' | 'dose' | 'other';
+export type RtKind = 'rtstruct' | 'reg' | 'plan' | 'dose' | 'record' | 'other';
 
 export interface RegDirection {
   readonly from_series_uid: string;
@@ -138,7 +138,9 @@ export interface RtRow extends LibrarySeries {
   readonly hit: boolean;
   /** RTPLAN：它容納的劑量。 */
   readonly doses?: readonly RtRow[];
-  /** RTDOSE：計畫不在庫（掛在影像下的孤兒劑量）。 */
+  /** RTPLAN：參照它的照射記錄（RTRECORD；開病例時跟著計畫來）。 */
+  readonly records?: readonly RtRow[];
+  /** RTDOSE：計畫不在庫（掛在影像下的孤兒劑量）；RTRECORD：參照的計畫不在庫。 */
   readonly plan_missing?: boolean;
   /** RT-Gaia 劑量運算存的 RTDOSE（掛在網格那組影像底下；運算鏈在 `refs.derivation_description`）。 */
   readonly derived?: boolean;
@@ -253,6 +255,10 @@ export interface WorklistCase {
   readonly counts: { readonly work_total: number; readonly approved: number; readonly under_review: number; readonly edited: number; readonly rejected: number; readonly import_total: number };
   readonly last_export_at: string | null;
   readonly open_users: readonly string[];
+  /** Agent 圈完、等人審閱的執行數；沒有 ＝ 0。 */
+  /** Agent 在這個病例做過幾次、正在跑的有幾個。 */
+  readonly agent_runs?: number;
+  readonly agent_running?: number;
   readonly patient_id: string | null;
   readonly study_date: string;
   readonly study_description: string;

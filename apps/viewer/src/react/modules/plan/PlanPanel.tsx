@@ -7,6 +7,11 @@
 import { layoutCellName } from '../../../core';
 import type { ViewerPanelProps } from '../../panels/types';
 import { BevView } from './BevView';
+import { BrachySection } from './BrachySection';
+import { DoseCalcSection } from './DoseCalcSection';
+import { IonCheckSection } from './IonCheckSection';
+import { RobustnessSection } from './RobustnessSection';
+import { TreatmentRecordsSection } from './TreatmentRecordsSection';
 import {
   BEV_PANEL_ID,
   beamKindText,
@@ -48,7 +53,9 @@ export function PlanPanel({ api }: ViewerPanelProps): React.JSX.Element {
     );
   }
   const gk = isGammaKnife(plan);
-  const mu = gk ? null : totalMeterset(plan);
+  const proton = plan.technique === 'proton_pbs';
+  const brachy = plan.technique === 'brachy';
+  const mu = gk || brachy ? null : totalMeterset(plan);
   return (
     <div className="slab-panel plan-panel">
       <header className="slab-header">{t('計畫')}</header>
@@ -83,7 +90,8 @@ export function PlanPanel({ api }: ViewerPanelProps): React.JSX.Element {
           {mu !== null ? ` · ${mu.toFixed(1)} MU` : ''}
         </dd>
       </dl>
-      <div className="plan-iso">
+      {brachy && <BrachySection api={api} plan={plan} />}
+      {!brachy && <div className="plan-iso">
         {gk ? (
           <label title={t('在每個 2D 格畫 shot 的位置（離切面 8 mm 內；不在這張切面上時畫虛線並標距離）')}>
             <input type="checkbox" checked={showIso} onChange={(e) => set({ showIso: e.target.checked })} /> {t('影像上顯示 shot')}
@@ -120,8 +128,8 @@ export function PlanPanel({ api }: ViewerPanelProps): React.JSX.Element {
           </div>
         ))}
         {plan.isocenters.length === 0 && <p className="muted hint">{t('射束沒有記錄等中心。')}</p>}
-      </div>
-      {gk ? (
+      </div>}
+      {brachy ? null : gk ? (
         <p className="muted hint">
           {t('Gamma Knife 計畫：每個「射束」是一個 shot（鈷 60 源聚焦在一點），沒有機架、准直器、MLC，所以不畫射束、BEV 與弧。')}{' '}
           {t('權重 ＝ 照射時間 ÷ 最長的 shot；各扇區的准直器（4／8／16 mm）不在 DICOM 裡（GammaPlan 匯出的 jaw 是同一組佔位值），所以不顯示。')}
@@ -160,7 +168,11 @@ export function PlanPanel({ api }: ViewerPanelProps): React.JSX.Element {
           </table>
         </div>
       )}
-      {!gk && <BevSection api={api} />}
+      {proton && <IonCheckSection key={plan.plan_id} api={api} plan={plan} />}
+      {!gk && <DoseCalcSection key={plan.plan_id} api={api} plan={plan} />}
+      {!gk && !brachy && <RobustnessSection key={`robust-${plan.plan_id}`} api={api} plan={plan} />}
+      {proton && <TreatmentRecordsSection key={`rec-${plan.plan_id}`} api={api} plan={plan} />}
+      {!gk && !brachy && <BevSection api={api} />}
       <p className="muted small plan-disclaimer">{t('只顯示計畫內容，不是照射模擬，也不做碰撞檢查。')}</p>
     </div>
   );
@@ -226,7 +238,7 @@ function BevSection({ api }: ViewerPanelProps): React.JSX.Element {
           {cell === null ? (
             target !== null && (
               <button type="button" title={t('把 BEV 放到「{p0}」那一格（每格右上角的選單也能換）', { p0: target.label ?? target.cellId })} onClick={() => api.commands.setCellContent(target.cellId, { kind: 'panel', panelId: BEV_PANEL_ID })}>
-                {t('放到格子')}
+                {api.state.formFactor === 'phone' ? t('放到影像區') : t('放到格子')}
               </button>
             )
           ) : (

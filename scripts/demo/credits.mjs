@@ -7,4 +7,6 @@ export const CREDITS = [
   '(CC BY 4.0, doi:10.7937/TCIA.ESHQ-4D90), CC-Tumor-Heterogeneity (CC BY 4.0, doi:10.7937/ERZ5-QZ59), 4D-Lung',
   '(CC BY 3.0, doi:10.7937/K9/TCIA.2016.ELN8YGLE), Vestibular-Schwannoma-SEG (CC BY 4.0, doi:10.7937/TCIA.9YTJ-5Q73)',
   'Plan: PROTEAS brain metastases, Flouri et al., Zenodo (CC BY 4.0, doi:10.5281/zenodo.23171182)',
+  'Models: TotalSegmentator (Wasserthal et al., Apache-2.0); nnInteractive (Isensee et al., MIC-DKFZ; weights CC BY-NC-SA 4.0,',
+  'non-commercial); agent: Inkling 2 Mini on llama.cpp, running locally. Beam models are demo models, not real machines.',
 ];

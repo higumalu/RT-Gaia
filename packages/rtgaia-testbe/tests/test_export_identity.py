@@ -68,6 +68,9 @@ def test_export_identity_toggle_and_real_references(synth: SynthCase, tmp_path: 
         assert refs.SeriesInstanceUID == synth.plan_ct.series_uid
         assert sorted(x.ReferencedSOPInstanceUID for x in refs.ContourImageSequence) == sorted(ct_sops)
         assert str(ds.StudyInstanceUID) == synth.plan_ct.study_uid
+        # General Study 的 Type 2 屬性匿名時也要在（值空）
+        for tag in ("StudyID", "StudyTime", "AccessionNumber", "ReferringPhysicianName"):
+            assert tag in ds and str(ds.get(tag)) == "", tag
         # 關閉匿名化：真實病人識別與 study 描述
         done2, ds2 = _export(s, {"structure_ids": [mine], "anonymize": False})
         assert done2["anonymized"] is False and done2["patient_id"] == "SYNTH-0001"

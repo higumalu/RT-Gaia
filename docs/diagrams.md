@@ -28,6 +28,7 @@ matches without an `implements` clause.
   [opening a case](#opening-a-case), [rendering a 2D view](#rendering-a-2d-view),
   [editing a structure](#editing-a-structure), [push and HTTP fallback](#push-and-http-fallback),
   [jobs](#jobs), [events across processes](#events-across-processes), [plugin run](#plugin-run),
+  [dose calculation job](#dose-calculation-job), [agent run](#agent-run),
   [review and export](#review-and-export), [viewer modules and plugin UIs](#viewer-modules-and-plugin-uis)
 
 ## Repository
@@ -35,7 +36,8 @@ matches without an `implements` clause.
 ### Packages and dependencies
 
 Arrows point from a package to what it depends on. The Python packages form one uv workspace; the
-example plugins depend on the SDK through path sources. The Rust kernel is built twice from one source
+example plugins depend on the SDK through path sources. `rtgaia-dosecalc` runs its engines in separate
+processes and does not know the application; core prepares its input and reads its output. The Rust kernel is built twice from one source
 (`scripts/build-kernel.sh`): as a native library loaded by `rtgaia-geom` through `ctypes`, and as
 WebAssembly loaded by the viewer. The plugin contract's JSON Schemas are packaged into the SDK, whose
 validators the host also uses. The layering rules are enforced by
@@ -47,10 +49,12 @@ flowchart TB
     SERVER["rtgaia-server · Python<br/>SQL adapters · server, worker, receiver commands"]
     HELLO["examples/plugin-hello-python"]
     NNUNET["examples/plugin-nnunet"]
-    UIB["examples: UI bundles<br/>plugin-hello-ui · plugin-nnunet/ui"]
+    NNI["examples/plugin-nninteractive"]
+    UIB["examples: UI bundles<br/>plugin-hello-ui · plugin-nnunet/ui · plugin-nninteractive/ui"]
     CORE["rtgaia-core · Python<br/>application · API routes"]
     VIEWER["apps/viewer · TypeScript<br/>core · react · sdk"]
     SDK["rtgaia-plugin-sdk · Python<br/>PluginApp · contract validators · checker"]
+    DOSECALC["rtgaia-dosecalc · Python, CUDA<br/>dose engines · inverse planning · BNCT"]
     GEOM["rtgaia-geom · Python<br/>geometry contract · wire codec · kernel binding"]
     PAPI["rtgaia-plugin-api<br/>OpenAPI · JSON Schema"]
     RESLICE["rtgaia-reslice · Rust<br/>reslice · window LUT · outlines"]
@@ -59,10 +63,13 @@ flowchart TB
     SERVER --> CORE
     CORE -- "validators" --> SDK
     CORE --> GEOM
+    CORE --> DOSECALC
+    DOSECALC --> GEOM
     SDK --> GEOM
     SDK -- "schemas" --> PAPI
     HELLO --> SDK
     NNUNET --> SDK
+    NNI --> SDK
     UIB -- "@rtgaia/sdk" --> VIEWER
     GEOM -- "ctypes · librtgaia_reslice.so" --> RESLICE
     VIEWER -- "WebAssembly · rtgaia_reslice.wasm" --> RESLICE
@@ -73,7 +80,9 @@ flowchart TB
 The Docker Compose deployment (`deploy/docker-compose.yml`, `deploy/Dockerfile`, `deploy/nginx.conf`).
 In development, `scripts/dev.sh` runs `rtgaia-testbe` and the Vite server instead, and jobs run inside
 the API process unless `RTGAIA_INPROCESS_WORKER=0`. The DICOM receiver runs in the API process by
-default, or as `rtgaia-scp`.
+default, or as `rtgaia-scp`. Dose calculation, planning and registration jobs start engine subprocesses
+on the worker's host; the GPU engines need CuPy and an NVIDIA GPU there, which the images do not include
+(see [administration.md](administration.md#gpu-monte-carlo-engine)).
 
 ```mermaid
 flowchart TB
@@ -81,7 +90,7 @@ flowchart TB
     subgraph COMPOSE["Docker Compose"]
         WEBSVC["web · nginx<br/>built viewer · /api proxy with WebSocket upgrade<br/>COOP and COEP headers"]
         API["api · rtgaia-server<br/>routes · live cases in memory · push hub<br/>plugin host · DICOM receiver"]
-        WORKER["worker · rtgaia-worker<br/>jobs: export · import · send · retrieve · plugin dispatch"]
+        WORKER["worker · rtgaia-worker<br/>jobs: export · import · send · retrieve · plugin dispatch<br/>dose calculation · planning · BNCT · registration (subprocesses)"]
         PG[("postgres 16<br/>catalog · cases · jobs · audit · push_outbox")]
         VOL[("volumes<br/>library root · data directory")]
     end
@@ -95,9 +104,10 @@ flowchart TB
 
 ### External systems
 
-Who talks to DICOM nodes and plugin services. Interactive queries run in the API process; sending and
-retrieving run as jobs. A plugin is dispatched by the process that runs the job, and calls back to the
-API.
+Who talks to DICOM nodes, plugin services, models and agents. Interactive queries run in the API process;
+sending and retrieving run as jobs. A plugin is dispatched by the process that runs the job, and calls
+back to the API. The Agent panel's model calls go through the API process, so model keys stay on the
+server; an external agent uses the same HTTP API through the MCP server, with an agent key.
 
 ```mermaid
 flowchart LR
@@ -106,8 +116,11 @@ flowchart LR
         API["api<br/>rtgaia-server"]
         WORKER["worker<br/>rtgaia-worker"]
     end
-    PLUGIN["plugin service<br/>for example plugin-nnunet"]
+    PLUGIN["plugin service<br/>for example plugin-nnunet · plugin-nninteractive"]
     SEG["remote inference service<br/>seg-server"]
+    LLM(["model endpoint<br/>OpenAI-compatible /chat/completions"])
+    MCP(["external agent<br/>scripts/rtgaia-mcp.py"])
+    TOPAS["OpenTOPAS container<br/>reference engine · Geant4 tables"]
     NODES -- "C-STORE" --> API
     API -- "C-ECHO · C-FIND" --> NODES
     WORKER -- "C-STORE · C-MOVE · C-GET" --> NODES
@@ -115,6 +128,9 @@ flowchart LR
     WORKER -- "POST /run" --> PLUGIN
     PLUGIN -- "inputs · progress · results · done" --> API
     PLUGIN -. "remote mode" .-> SEG
+    API -- "Copilot model calls" --> LLM
+    MCP -- "HTTP · Bearer rta_…" --> API
+    WORKER -. "docker" .-> TOPAS
 ```
 
 ## Class diagrams
@@ -547,7 +563,7 @@ classDiagram
     class Job {
         +job_id: str
         +case_id: str
-        +kind: export, import, send, retrieve, plugin or service.call
+        +kind: export, import, send, retrieve, plugin, service.call, dosecalc, beamfit, planning, kbp, bnct or registration
         +status: queued, running, done or failed
         +phase: str
         +percent: int
@@ -1144,7 +1160,7 @@ flowchart TB
     POLL --> CLAIM["claim<br/>SELECT ... FOR UPDATE SKIP LOCKED"]
     CLAIM --> RUNNING["running · attempts + 1 · new attempt_id<br/>lease_until = now + 120 s"]
     RUNNING -. "every 40 s" .-> BEAT["heartbeat<br/>accepted only for the current attempt"]
-    RUNNING --> HANDLER["run_job · HANDLERS<br/>export · import · send · retrieve · plugin · service.call"]
+    RUNNING --> HANDLER["run_job · HANDLERS<br/>export · import · send · retrieve · plugin · service.call<br/>dosecalc · beamfit · planning · kbp · bnct · registration"]
     HANDLER --> DEFER{"DEFERRED?<br/>plugin and service.call"}
     DEFER -- yes --> WAIT["lease cleared, stays running<br/>until the plugin calls back"]
     DEFER -- no --> RESULT{"handler result"}
@@ -1202,6 +1218,60 @@ flowchart TB
     DONE --> CHOICE{"user decides"}
     CHOICE -- save --> SAVE["POST /cases/id/transient/save<br/>moved to the user's working set, under review"]
     CHOICE -- discard --> DISCARD["POST /cases/id/transient/discard"]
+```
+
+### Dose calculation job
+
+`api/routes_dosecalc.py` and `rtgaia_core/dosecalc_jobs.py` on the host, `rtgaia_dosecalc` in the
+subprocess. Inverse planning (`planning_jobs.py`, `rtgaia-dosecalc plan`), BNCT (`bnct_jobs.py`) and
+registration (`registration_jobs.py`) follow the same shape: a package directory in, a subprocess, a
+result directory out.
+
+```mermaid
+flowchart TB
+    START["POST /api/v1/studies/id/dosecalc<br/>plan · engine · grid · statistics"] --> PREP["prepare · API process<br/>read_delivery from the RTPLAN · CT of the plan's space<br/>CT calibration curve · beam model · density overrides"]
+    PREP -- "unsupported or missing" --> REFUSE["400 with the reasons<br/>no job"]
+    PREP --> PKG["calculation package<br/>RTGAIA_DATA_DIR/dosecalc/job/in<br/>input.json · ct_hu.npy"]
+    PKG --> JOB["job dosecalc queued · 202"]
+    JOB --> RUN["worker: run_dosecalc<br/>python -m rtgaia_dosecalc run"]
+    RUN --> ENGINE["engines.get(name)<br/>gpu · cccs · proton · brachy · topas"]
+    ENGINE --> PROG["progress.json"]
+    PROG -. "read every second" .-> PUSH["job.progress to case:id"]
+    RUN -. "job cancelled" .-> KILL["kill the subprocess<br/>engines.cancel stops the container"]
+    ENGINE --> OUT["out: result.json · dose.npy<br/>uncertainty.npy · beam_n.npy"]
+    OUT --> DONE["job done · uncertainty summary in the job result"]
+    DONE --> LOAD["POST …/dosecalc/job_id/load<br/>temporary dose for the requester<br/>per-beam doses hidden"]
+    LOAD --> SAVE["save as RTDOSE<br/>engine, CT curve and beam model in DerivationDescription"]
+```
+
+### Agent run
+
+Copilot in the Agent panel: `react/agent/runner.ts` in the browser, `api/routes_agent.py` and
+`rtgaia_core/agent/` on the server. Autopilot runs the same contouring loop on the server
+(`api/routes_agent_bench.py`, `agent/workbench.py`) for an external agent that calls it over MCP.
+
+```mermaid
+flowchart TB
+    START["POST /api/v1/agent/runs<br/>profile · case · summary"] --> KEY["run and a run key rta_…<br/>revoked when the run ends"]
+    KEY --> PLAN["model: summary → ROI list<br/>standard OARs of the site added (agent/sites.py)"]
+    PLAN --> WAITSTART{"person presses Start"}
+    WAITSTART --> MODEL["OARs the model covers<br/>auto_contour: segmentation plugin job · agent/automodel.py"]
+    MODEL --> ROI["next ROI to draw"]
+    ROI --> ASK["POST runs/id/chat<br/>ruler picture · previous result · warnings"]
+    ASK --> AIM["aim · agent/aim.py<br/>three planes through the point"]
+    AIM -- "outside the body or inside a forbidden structure" --> ASK
+    AIM --> NNI["nnInteractive prompt<br/>written into name_AI · one undoable step"]
+    NNI --> CHECK{"done?<br/>agent/checks.py: volume · size · overlaps"}
+    CHECK -- "fails, prompts left" --> ASK
+    CHECK -- "passes or budget spent" --> NEXT{"more ROIs?"}
+    NEXT -- yes --> ROI
+    NEXT -- no --> DERIVED["derived structures<br/>boolean and margin operations"]
+    DERIVED --> PLANQ{"Then plan ticked?"}
+    PLANQ -- yes --> RX["prescription · goal set from the site template<br/>planning job · load the best candidate's dose"]
+    PLANQ -- no --> HANDOVER
+    RX --> HANDOVER["hand-over: reliable · to check · not done<br/>targets and prescription wait for the physician"]
+    HANDOVER -. "if needed" .-> UNDO["Undo what the agent did in this run<br/>POST runs/id/revert"]
+    KEY -. "every step" .-> STEPS["agent_step rows<br/>the panel polls them to show progress"]
 ```
 
 ### Review and export

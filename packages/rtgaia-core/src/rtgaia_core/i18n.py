@@ -29,6 +29,8 @@ current_lang: ContextVar[str | None] = ContextVar("rtgaia_lang", default=None)
 """目前請求的語言（最外層中介層設）；讀的時候用 `request_lang()`。"""
 
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
+_PREFIX = re.compile(r"^((?:[A-Z][A-Za-z]*(?:Error|Exception|Unavailable))|(?:[A-Z]{2,}-[A-Z0-9]+)): (.+)$", re.DOTALL)
+"""job 失敗原因的前綴：`f"{type(exc).__name__}: {exc}"` 的例外類名、plugin 錯誤碼（`PL-DOWN: …`）。"""
 _CJK = re.compile(r"[\u3400-\u9fff\uff00-\uffef\u3000-\u303f]")
 
 
@@ -69,7 +71,8 @@ def _catalog() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def _templates() -> list[tuple[re.Pattern[str], str, list[str]]]:
-    """有佔位符的原文 → 比對用的正規式（長的先比，避免短模板吃掉長訊息）。"""
+    """有佔位符的原文 → 比對用的正規式。**固定文字多的先比**（越具體越先）：以前照正規式的長度排，佔位符的名字也算
+    進去 —— 泛用的 `{name}：{why}` 排在 `停在搜尋範圍邊上：{p0}` 前面先比中，英文介面就留下一行中文。"""
     out = []
     for source, target in _catalog().items():
         names = _PLACEHOLDER.findall(source)
@@ -83,11 +86,12 @@ def _templates() -> list[tuple[re.Pattern[str], str, list[str]]]:
         for i, part in enumerate(parts):
             pattern += re.escape(part) if i % 2 == 0 else f"(?P<{part}>.*?)"
         try:
-            out.append((re.compile(f"^{pattern}$", re.DOTALL), target, names))
+            compiled = re.compile(f"^{pattern}$", re.DOTALL)
         except re.error:  # 同名佔位符出現兩次之類：這條只能靠完全相同比對
             continue
-    out.sort(key=lambda x: -len(x[0].pattern))
-    return out
+        out.append((len("".join(parts[0::2])), compiled, target, names))
+    out.sort(key=lambda x: -x[0])
+    return [(p, t, n) for _n, p, t, n in out]
 
 
 def _fill(target: str, values: dict[str, str], lang: str) -> str:
@@ -112,6 +116,12 @@ def translate(text: str, lang: str | None = None) -> str:
         m = pattern.match(text)
         if m:
             return _fill(target, m.groupdict(), lang)
+    # `RuntimeError: …`、`PluginError: PL-DOWN: …`：前綴照留（類名、錯誤碼不翻），翻後面那句
+    prefixed = _PREFIX.match(text)
+    if prefixed:
+        rest = translate(prefixed.group(2), lang)
+        if rest != prefixed.group(2):
+            return f"{prefixed.group(1)}: {rest}"
     return text
 
 

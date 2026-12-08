@@ -344,12 +344,16 @@ class Case:
         owner = self.derived_dose_owner(series_id)
         return owner is not None and owner != (user or "anonymous")
 
-    def derived_doses(self, user: str) -> list[Any]:
+    def derived_series(self, user: str) -> list[Any]:
+        """這個人的暫存結果（劑量運算的劑量 ＋ 配準變形後的影像）。"""
         return [
             s
             for s in self.dataset.series
             if isinstance((s.params or {}).get("derived"), dict) and s.params["derived"].get("owner") == user
         ]
+
+    def derived_doses(self, user: str) -> list[Any]:
+        return [s for s in self.derived_series(user) if s.kind == "dose"]
 
     def add_derived_dose(self, series: Any) -> None:
         """暫存結果進資料集（`Dataset` 是不可變的 → 換一份）。跟 plugin 暫存結果同一套語意：
@@ -357,7 +361,7 @@ class Case:
         self.dataset = replace(self.dataset, series=(*self.dataset.series, series))
 
     def drop_derived_doses(self, user: str, series_ids: list[str] | None = None) -> list[str]:
-        mine = {s.series_id for s in self.derived_doses(user)}
+        mine = {s.series_id for s in self.derived_series(user)}
         gone = sorted(mine if series_ids is None else mine & set(series_ids))
         if gone:
             kept = tuple(s for s in self.dataset.series if s.series_id not in gone)
@@ -506,6 +510,8 @@ class Case:
                     "name": first.name,
                     "tg263_code": first.tg263_code,
                     "interpreted_type": first.interpreted_type,
+                    "density_override": first.density_override,
+                    "agent": first.agent,
                     "color_rgb": list(first.color_rgb),
                     "frame_of_reference_uid": first.frame_of_reference_uid,
                     "structure_set_id": first.structure_set_id,
@@ -658,6 +664,8 @@ class Session:
     """最後一條 WS 斷掉的時間；沒有連線且超過 `SESSION_IDLE_SECONDS` 就會被清。"""
     editing: str | None = None
     """presence：正在編輯哪個結構（前端在編輯工具作用中時回報；None ＝ 沒在編輯）。不持久化。"""
+    slot: str = ""
+    """背景 session 的位置（伺服器端 agent 的執行 id）；空 ＝ 這個人自己開的。背景的不換掉他自己的那一個。"""
 
     @property
     def last_client_seq(self) -> dict[tuple[StructureKey, str], int]:
@@ -765,10 +773,10 @@ class Session:
             if s.kind == "image" and s.temporal_group_id and views.get(s.temporal_group_id) == "expanded":
                 out.extend(self._frame_layers(s, n))
                 continue
+            # 別人的暫存結果（劑量運算、配準變形後的影像）看不到（跟暫存結構集同一個規則）
+            if self.case.is_derived_dose_of_other(s.series_id, self.user if self.user != "anonymous" else None):
+                continue
             if s.kind == "dose":
-                # 別人的劑量運算暫存結果看不到（跟暫存結構集同一個規則）
-                if self.case.is_derived_dose_of_other(s.series_id, self.user if self.user != "anonymous" else None):
-                    continue
                 out.append(self._dose_layer(s, n))
                 continue
             out.append(
@@ -882,6 +890,27 @@ class Session:
         `params` 是模組專屬參數的落點：核心不認識 `max_gy`，只有 `dose`
         renderer 認識。前端 `params` 用 snake_case 原樣傳遞。
         """
+        quantity = str((s.params or {}).get("quantity") or "")
+        if quantity in ("gamma", "uncertainty", "displacement", "letd", "air"):
+            # γ 分析的結果、劑量計算的統計不確定度、形變配準的位移大小、質子的 LETd、空氣裡的劑量：自己的 kind ——
+            # 前端任何只認得劑量的地方（DVH、運算、圖例、讀數的 Gy）都碰不到它。γ 以外預設隱藏（要看才打開；
+            # 空氣裡的劑量由主劑量那一列的「空氣」勾選框開關）
+            return {
+                "layerId": f"dose:{s.series_id}",
+                "kind": quantity,
+                "label": _series_label(s),
+                "groupId": quantity,
+                "frameOfReferenceUid": s.frame_of_reference_uid,
+                "contentRef": s.series_id,
+                "modality": quantity.upper(),
+                "visible": quantity == "gamma",
+                "opacity": 0.6,
+                "order": 50 + n,
+                "blendMode": "normal",
+                "temporalGroupId": None,
+                "seriesMeta": dict(s.meta) if s.meta else None,
+                "params": dict(s.params),
+            }
         return {
             "layerId": f"dose:{s.series_id}",
             "kind": "dose",
@@ -1035,6 +1064,7 @@ def build_case(
                 status=st.status,
                 tg263_code=st.tg263_code,
                 interpreted_type=getattr(st, "interpreted_type", None),
+                density_override=getattr(st, "density_override", None),
                 default_visible=st.default_visible,
                 temporal_group_id=st.temporal_group_id,
                 frame_index=fi,

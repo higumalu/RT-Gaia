@@ -5,6 +5,7 @@
 import type { PresenceUser, StructureMeta, StructureSetInfo } from '../../core/panels/api';
 import type { ConflictAction, MergeConflict } from './collabApi';
 import { joinList, t } from '../../core/i18n';
+import { defaultSelection, isEmptyStructure } from '../modules/export/model';
 
 /** 這一套是不是我的工作集。 */
 export function isMine(set: Pick<StructureSetInfo, 'kind' | 'owner'>, me: string | null | undefined): boolean {
@@ -112,10 +113,12 @@ export function isOnline(presence: readonly PresenceUser[], user: string | null 
   return !!user && presence.some((p) => p.user === user && p.connections > 0);
 }
 
-/** 匯出預設：我的工作集有結構 → 只選我的；否則沿用舊規則（有已簽核只選已簽核，否則全選）。 */
+/**
+ * 匯出預設：我的工作集有結構 → 只選我的；否則照匯出模組的規則（有已簽核只選已簽核，否則全選但不含未儲存的 plugin 結果）。
+ * 空結構（體積 0）一律不預設勾 —— 說明與 tooltip 說的就是這樣（以前面板用的這條沒排除）。
+ */
 export function defaultExportSelection(structures: readonly StructureMeta[], me: string | null | undefined): Set<string> {
-  const mine = structures.filter((s) => s.structureSetKind === 'work' && !!me && s.structureSetOwner === me).map((s) => s.structureId);
+  const mine = structures.filter((s) => s.structureSetKind === 'work' && !!me && s.structureSetOwner === me && !isEmptyStructure(s)).map((s) => s.structureId);
   if (mine.length > 0) return new Set(mine);
-  const approved = structures.filter((s) => s.status === 'approved').map((s) => s.structureId);
-  return new Set(approved.length > 0 ? approved : structures.map((s) => s.structureId));
+  return defaultSelection(structures);
 }

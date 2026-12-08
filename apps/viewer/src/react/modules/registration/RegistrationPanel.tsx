@@ -4,6 +4,7 @@
  * 選一組次要序列 → 平移 x/y/z（±1／±0.1 mm）、繞 x/y/z 轉（±1°／±0.1°，樞紐＝該序列體積中心）、
  * 目前相對 REG 的 Δ、拖曳工具、「重設為 REG」、「提交」。所有動作都只是改 `transformToPrimary`
  * 的覆寫（`setFrameGroupTransform`）；提交才進後端。
+ * 「自動剛性配準」：後端（互資訊）回提議 → 當成覆寫預覽；沒再手動調就提交成 `source: auto`。
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -20,6 +21,7 @@ import {
 import type { ViewerPanelProps } from '../../panels/types';
 import { REGISTRATION_DRAG_TOOL, REGISTRATION_PARAMS_KEY } from './mode';
 import { LandmarkPairs } from './LandmarkPairs';
+import { RegistrationWorkbench } from './RegistrationWorkbench';
 import { t } from '../../../core/i18n';
 
 const AXES: readonly { axis: RigidAxis; index: 0 | 1 | 2; label: string }[] = [
@@ -44,6 +46,7 @@ export function RegistrationPanel({ api }: ViewerPanelProps): React.JSX.Element 
   const secondaries = useMemo(() => api.state.frameGroups.filter((f) => f.role === 'secondary'), [api.state.frameGroups]);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState<{ readonly uid: string; readonly matrix: readonly number[]; readonly text: string } | null>(null);
   const uid = selected !== null && secondaries.some((f) => f.frameOfReferenceUid === selected) ? selected : (secondaries[0]?.frameOfReferenceUid ?? null);
   const { setToolParams } = api.commands;
   // 拖曳工具的目標跟著選單走
@@ -69,6 +72,24 @@ export function RegistrationPanel({ api }: ViewerPanelProps): React.JSX.Element 
   const dragging = api.state.activeToolId === REGISTRATION_DRAG_TOOL;
 
   const set = (m: number[]) => api.commands.setFrameGroupTransform(fg.frameOfReferenceUid, m);
+  // 覆寫還是自動配準給的那個（沒再手動調）→ 提交成 auto
+  const isAuto = auto !== null && auto.uid === fg.frameOfReferenceUid && override !== null && override.every((v, i) => Math.abs(v - (auto.matrix[i] ?? NaN)) < 1e-9);
+  const runAuto = async (start: 'current' | 'moments'): Promise<void> => {
+    if (!api.state.studyId) return;
+    setBusy(true);
+    try {
+      const r = await api.http.postJson<{ matrix: number[]; translation_mm: number[]; rotation_deg: number; seconds: number }>(
+        `/studies/${encodeURIComponent(api.state.studyId)}/registration/auto`,
+        { moving_series_id: fg.seriesId, start },
+      );
+      set(r.matrix);
+      setAuto({ uid: fg.frameOfReferenceUid, matrix: r.matrix, text: t('自動配準：位移 ({p0}) mm、旋轉 {p1}°，{p2} 秒；看過再提交', { p0: r.translation_mm.map((v) => fmt(v, 1)).join(', '), p1: r.rotation_deg.toFixed(1), p2: r.seconds.toFixed(1) }) });
+    } catch (e) {
+      api.commands.setError(t('自動配準失敗：{msg}', { msg: e instanceof Error ? e.message : String(e) }));
+    } finally {
+      setBusy(false);
+    }
+  };
   // 🔴 以 host **此刻**的矩陣為底，不是 render 時的 `current`：連按五下 +1 才會是 +5
   const live = () => api.commands.currentTransformToPrimary(fg.frameOfReferenceUid);
   const nudge = (index: 0 | 1 | 2, mm: number) => {
@@ -134,6 +155,12 @@ export function RegistrationPanel({ api }: ViewerPanelProps): React.JSX.Element 
         </span>
       </div>
       <div className="slab-row">
+        <button type="button" className="reset" disabled={busy} title={t('互資訊的剛性配準（6 個自由度），從目前的對位開始；結果先預覽，看過再提交')} onClick={() => void runAuto('current')} data-action="registration-auto">
+          {t('自動剛性配準')}
+        </button>
+        <button type="button" className="reset" disabled={busy} title={t('對位差很多時：從兩組影像的強度質心開始，先粗搜平移再細調')} onClick={() => void runAuto('moments')} data-action="registration-auto-moments">
+          {t('從頭自動配準')}
+        </button>
         <button
           type="button"
           className="reset"
@@ -160,7 +187,7 @@ export function RegistrationPanel({ api }: ViewerPanelProps): React.JSX.Element 
           onClick={() => {
             setBusy(true);
             api.commands
-              .submitFrameGroupTransform(fg.frameOfReferenceUid)
+              .submitFrameGroupTransform(fg.frameOfReferenceUid, { source: isAuto ? 'auto' : 'manual' })
               .catch((e: unknown) => api.commands.setError(e instanceof Error ? e.message : String(e)))
               .finally(() => setBusy(false));
           }}
@@ -168,6 +195,8 @@ export function RegistrationPanel({ api }: ViewerPanelProps): React.JSX.Element 
           {busy ? t('提交中…') : t('提交')}
         </button>
       </div>
+      {auto !== null && auto.uid === fg.frameOfReferenceUid && <p className="muted small" style={{ padding: '0 10px' }} data-auto-registration={isAuto ? 'pending' : 'adjusted'}>{auto.text}{isAuto ? '' : t('（之後又手動調過）')}</p>}
+      <RegistrationWorkbench api={api} fg={fg} />
       <LandmarkPairs api={api} fg={fg} primaryUid={api.state.frameGroups.find((f) => f.role === 'primary')?.frameOfReferenceUid ?? ''} />
     </div>
   );

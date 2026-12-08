@@ -15,7 +15,7 @@
       Boot fallback. A classic (non-module) script, so it still runs when the app bundle fails to load
       (for example on a browser that is too old): it shows "Loading…" and, if the app has not started
       after 20 seconds, prints the errors and the browser version and reports them to the server
-      (GET /api/v1/client-boot). The language follows the app: ?lang= > saved choice > English.
+      (GET /api/v1/client-boot). The language follows the app: ?lang= > saved choice > browser language > English.
     -->
     <style>
       html, body { background: #16181c; color: #e6e8ea; margin: 0; font-family: system-ui, "Noto Sans TC", sans-serif; }
@@ -28,7 +28,16 @@
         try {
           var q = new URLSearchParams(location.search).get('lang');
           var saved = localStorage.getItem('rtgaia.lang');
-          en = q === 'en' || q === 'zh-TW' ? q === 'en' : saved !== 'zh-TW';
+          if (q === 'en' || q === 'zh-TW') en = q === 'en';
+          else if (saved === 'en' || saved === 'zh-TW') en = saved === 'en';
+          else {
+            var langs = navigator.languages || [navigator.language];
+            for (var i = 0; i < langs.length; i++) {
+              var tag = String(langs[i]).toLowerCase();
+              if (tag === 'zh' || tag.indexOf('zh-') === 0) { en = false; break; }
+              if (tag === 'en' || tag.indexOf('en-') === 0) break;
+            }
+          }
         } catch (e) {}
         var M = en
           ? { loading: 'Loading RT-Gaia…', cantLoad: 'Could not load ', error: 'Error', unhandled: 'Unhandled error: ',

@@ -63,6 +63,14 @@ class DoseHeader:
     referenced_beams: tuple[tuple[int, int], ...] = ()
     """`(fraction group 號, beam 號)` —— BEAM 劑量是哪個計畫的哪個射束
     （ReferencedRTPlanSequence ＞ ReferencedFractionGroupSequence ＞ ReferencedBeamSequence）。"""
+    plan_sop_classes: tuple[tuple[str, str], ...] = ()
+    """(計畫 SOP Instance, 它的 SOP Class)：RT Plan 或 RT Ion Plan（存回 RTDOSE 時照寫）。"""
+    fraction_group_number: int | None = None
+    """FRACTION 類劑量參照的 Referenced Fraction Group Number。"""
+    spatial_transform: str = ""
+    """`SpatialTransformOfDose`（PS3.3 C.8.8.3）：NONE／RIGID／NON_RIGID；空 ＝ 沒寫。"""
+    registration_refs: tuple[tuple[str, str], ...] = ()
+    """`ReferencedSpatialRegistrationSequence`：(SOP Class, SOP Instance)。"""
 
     @property
     def params(self) -> dict[str, Any]:
@@ -75,6 +83,10 @@ class DoseHeader:
             "referenced_plan_sop_uids": list(self.referenced_plan_sop_uids),
             "sop_instance_uid": self.sop_instance_uid,
             **({"referenced_beams": [list(x) for x in self.referenced_beams]} if self.referenced_beams else {}),
+            **({"plan_sop_classes": dict(self.plan_sop_classes)} if self.plan_sop_classes else {}),
+            **({"fraction_group_number": self.fraction_group_number} if self.fraction_group_number else {}),
+            **({"spatial_transform": self.spatial_transform} if self.spatial_transform else {}),
+            **({"registration_refs": [list(x) for x in self.registration_refs]} if self.registration_refs else {}),
             **(
                 {"saved_derivation": {"description": self.derivation_description}}
                 if self.derived or self.derivation_description
@@ -196,7 +208,29 @@ def read_dose_header(path: str | Path) -> DoseHeader:
             str(c.get("CodeValue", "")) in DERIVED_DOSE_CODES for c in ds.get("DerivationCodeSequence", []) or []
         ),
         referenced_beams=_referenced_beams(ds),
+        plan_sop_classes=tuple(
+            (str(x.ReferencedSOPInstanceUID), str(x.get("ReferencedSOPClassUID", "") or ""))
+            for x in ds.get("ReferencedRTPlanSequence", []) or []
+            if x.get("ReferencedSOPInstanceUID") and x.get("ReferencedSOPClassUID")
+        ),
+        fraction_group_number=_fraction_group_number(ds),
+        spatial_transform=str(ds.get("SpatialTransformOfDose", "") or "").strip().upper(),
+        registration_refs=tuple(
+            (str(x.get("ReferencedSOPClassUID", "") or ""), str(x.ReferencedSOPInstanceUID))
+            for x in ds.get("ReferencedSpatialRegistrationSequence", []) or []
+            if x.get("ReferencedSOPInstanceUID")
+        ),
     )
+
+
+def _fraction_group_number(ds: Any) -> int | None:
+    for rp in ds.get("ReferencedRTPlanSequence", []) or []:
+        for fg in rp.get("ReferencedFractionGroupSequence", []) or []:
+            try:
+                return int(fg.ReferencedFractionGroupNumber)
+            except (AttributeError, TypeError, ValueError):
+                continue
+    return None
 
 
 def _referenced_beams(ds: Any) -> tuple[tuple[int, int], ...]:

@@ -31,7 +31,7 @@ export function isDirty(s: DirtyState): boolean {
   return dirtyReason(s) !== null;
 }
 
-/** 給 `confirm()` 用的整句（各出口共用，措辭一致）。 */
+/** 離開確認對話框的整句（各出口共用，措辭一致）。 */
 export function leaveQuestion(reason: string, action: string): string {
   return t('有 {reason}。{action}會丟掉這些內容。仍要{action2}？', { reason, action, action2: action });
 }

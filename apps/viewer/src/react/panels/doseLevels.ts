@@ -38,3 +38,8 @@ export function isodoseSourceLabel(source: IsodoseLevelSource): string {
       return t('（自動等距）');
   }
 }
+
+/** 劑量的單位：DoseType EFFECTIVE（質子固定 RBE 1.1 的劑量）是 Gy(RBE)，其他是 Gy。 */
+export function doseUnitOf(layer: { readonly params?: Readonly<Record<string, unknown>> | undefined }): string {
+  return layer.params?.['dose_type'] === 'EFFECTIVE' ? 'Gy(RBE)' : 'Gy';
+}

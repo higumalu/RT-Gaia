@@ -1,0 +1,116 @@
+{
+ "dataset_id": "pub-njeh2015-edw",
+ "description": "Measured enhanced dynamic wedge output factors (EDWOF = wedged dose / open dose for the same MU), Varian 2300CD, symmetric square fields, 10 cm depth, SSD 100 cm, Farmer chamber in Solid Water, Y1 moving (collimator 0 and 180 averaged)",
+ "source": {
+  "kind": "literature",
+  "citation": "Njeh CF. Enhanced dynamic wedge output factors for Varian 2300CD and the case for a reference database. J Appl Clin Med Phys. 2015;16(5):271-283. doi:10.1120/jacmp.v16i5.5498",
+  "licence": "CC BY 3.0",
+  "url": "https://doi.org/10.1120/jacmp.v16i5.5498",
+  "note": "",
+  "pmcid": "PMC5690176",
+  "extraction": "Tables 2 and 3, read cell by cell from the article's JATS XML (Europe PMC)"
+ },
+ "conditions": {
+  "depth_cm": 10.0,
+  "ssd_cm": 100.0,
+  "field_sizes_cm": [
+   5.0,
+   10.0,
+   15.0,
+   20.0
+  ],
+  "wedge_angles_deg": [
+   10,
+   15,
+   20,
+   25,
+   30,
+   45,
+   60
+  ]
+ },
+ "factors": {
+  "6": {
+   "reference": "Njeh 2015 Table 2 (6 MV); rows 5×5, 10×10, 15×15, 20×20; columns 10W–60W",
+   "values": [
+    [
+     0.98,
+     0.97,
+     0.959,
+     0.949,
+     0.937,
+     0.896,
+     0.832
+    ],
+    [
+     0.949,
+     0.925,
+     0.902,
+     0.877,
+     0.853,
+     0.771,
+     0.66
+    ],
+    [
+     0.914,
+     0.876,
+     0.84,
+     0.804,
+     0.768,
+     0.658,
+     0.526
+    ],
+    [
+     0.875,
+     0.822,
+     0.774,
+     0.728,
+     0.684,
+     0.556,
+     0.424
+    ]
+   ]
+  },
+  "20": {
+   "reference": "Njeh 2015 Table 3 (20 MV); rows 5×5, 10×10, 15×15, 20×20; columns 10W–60W",
+   "values": [
+    [
+     0.986,
+     0.979,
+     0.971,
+     0.963,
+     0.955,
+     0.923,
+     0.874
+    ],
+    [
+     0.964,
+     0.947,
+     0.93,
+     0.912,
+     0.893,
+     0.829,
+     0.736
+    ],
+    [
+     0.942,
+     0.914,
+     0.887,
+     0.86,
+     0.833,
+     0.742,
+     0.625
+    ],
+    [
+     0.917,
+     0.879,
+     0.843,
+     0.807,
+     0.771,
+     0.662,
+     0.529
+    ]
+   ]
+  }
+ }
+}

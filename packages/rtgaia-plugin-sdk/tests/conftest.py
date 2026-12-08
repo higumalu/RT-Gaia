@@ -28,6 +28,7 @@ def load_plugin_app(example: str, env: dict[str, str] | None = None, module: str
     spec = importlib.util.spec_from_file_location(f"example_{example.replace('-', '_')}_{module}", path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod  # dataclass 的字串型別註記要從 sys.modules 找回模組
     spec.loader.exec_module(mod)
     return mod.app
 

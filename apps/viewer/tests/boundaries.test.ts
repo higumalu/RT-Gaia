@@ -120,6 +120,7 @@ describe('架構界線', () => {
     const roots = [
       fileURLToPath(new URL('../../../examples/plugin-hello-ui/src/', import.meta.url)),
       fileURLToPath(new URL('../../../examples/plugin-nnunet/ui/src/', import.meta.url)),
+      fileURLToPath(new URL('../../../examples/plugin-nninteractive/ui/src/', import.meta.url)),
     ];
     const allowed = new Set(['react', 'react-dom', 'react/jsx-runtime', '@rtgaia/sdk']);
     const bad: string[] = [];

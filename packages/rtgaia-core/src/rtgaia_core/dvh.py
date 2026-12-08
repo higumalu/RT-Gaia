@@ -57,7 +57,11 @@ class DvhTarget:
 
 
 def trilinear_sample(volume_kji: np.ndarray, idx_ijk: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """三線性取樣。`idx_ijk` (N,3) 連續索引；回 `(values, inside)`。網格外的 value ＝ 0。"""
+    """三線性取樣。`idx_ijk` (N,3) 連續索引；回 `(values, inside)`。網格外的 value ＝ 0。
+
+    NaN（劑量運算結果的空氣、沒蓋到的地方）不參與：權重只算有值的鄰居（跟 Monte Carlo 計分網格轉輸出網格同一個
+    做法）；八個鄰居都是 NaN 才是 NaN。否則貼著空腔的小結構（視神經、視交叉旁邊是鼻竇）每一點都碰得到一個空氣
+    鄰居，整個結構會被當成「劑量沒蓋到」。"""
     nk, nj, ni = volume_kji.shape
     size = np.array([ni, nj, nk], dtype=np.float64)
     inside = np.all((idx_ijk >= 0) & (idx_ijk <= size - 1), axis=1)
@@ -67,25 +71,17 @@ def trilinear_sample(volume_kji: np.ndarray, idx_ijk: np.ndarray) -> tuple[np.nd
     f = p - i0
     fi, fj, fk = f[:, 0], f[:, 1], f[:, 2]
     v = volume_kji
-
-    def at(ci: np.ndarray, cj: np.ndarray, ck: np.ndarray) -> np.ndarray:
-        return v[ck, cj, ci].astype(np.float64)
-
-    c000 = at(i0[:, 0], i0[:, 1], i0[:, 2])
-    c100 = at(i1[:, 0], i0[:, 1], i0[:, 2])
-    c010 = at(i0[:, 0], i1[:, 1], i0[:, 2])
-    c110 = at(i1[:, 0], i1[:, 1], i0[:, 2])
-    c001 = at(i0[:, 0], i0[:, 1], i1[:, 2])
-    c101 = at(i1[:, 0], i0[:, 1], i1[:, 2])
-    c011 = at(i0[:, 0], i1[:, 1], i1[:, 2])
-    c111 = at(i1[:, 0], i1[:, 1], i1[:, 2])
-    c00 = c000 * (1 - fi) + c100 * fi
-    c10 = c010 * (1 - fi) + c110 * fi
-    c01 = c001 * (1 - fi) + c101 * fi
-    c11 = c011 * (1 - fi) + c111 * fi
-    c0 = c00 * (1 - fj) + c10 * fj
-    c1 = c01 * (1 - fj) + c11 * fj
-    out = c0 * (1 - fk) + c1 * fk
+    num = np.zeros(len(p))
+    den = np.zeros(len(p))
+    for ci, wi in ((i0[:, 0], 1 - fi), (i1[:, 0], fi)):
+        for cj, wj in ((i0[:, 1], 1 - fj), (i1[:, 1], fj)):
+            for ck, wk in ((i0[:, 2], 1 - fk), (i1[:, 2], fk)):
+                c = v[ck, cj, ci].astype(np.float64)
+                w = wi * wj * wk
+                ok = np.isfinite(c)
+                num += np.where(ok, c, 0.0) * w
+                den += np.where(ok, w, 0.0)
+    out = np.where(den > 1e-12, num / np.maximum(den, 1e-12), np.nan)
     out[~inside] = 0.0
     return out, inside
 

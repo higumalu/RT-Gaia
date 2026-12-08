@@ -82,6 +82,16 @@ def iso_plane_points_lps(
     return out
 
 
+def polygon_quads_lps(
+    points: list[list[float]], iso_lps: Any, gantry_deg: float, collimator_deg: float, couch_deg: float,
+    position: str = "HFS",
+) -> np.ndarray:  # fmt: skip
+    """等中心平面的多邊形（電子的 cutout，BLD mm）→ 扇形三角形（每個寫成第四點重複的四邊形），`(N, 4, 3)` LPS。"""
+    r = bld_to_lps(gantry_deg, collimator_deg, couch_deg, position)
+    p = np.array([[x, y, 0.0] for x, y in points], dtype=np.float64) @ r.T + np.asarray(iso_lps, dtype=np.float64)
+    return np.array([[p[0], p[i], p[i + 1], p[i + 1]] for i in range(1, len(p) - 1)], dtype=np.float64)
+
+
 def aperture_rects(cp: dict[str, Any], devices: list[dict[str, Any]]) -> list[tuple[float, float, float, float]]:
     """控制點的開口（每層 MLC 開著的葉片用 jaw 裁、各層取交集）—— 與前端 `apertureRects` 同一套規則。"""
     jx = cp["jaws"].get("x")
@@ -214,10 +224,16 @@ def beam_primitives(
             i = max(0, min(len(cps) - 1, int(current[1])))
             cp = cps[i]
             g, c, f = float(cp["gantry_deg"] or 0.0), float(cp["collimator_deg"] or 0.0), float(cp["couch_deg"] or 0.0)
+            cutout = next((k["points"] for k in b["cps"].get("blocks") or [] if k["type"] == "APERTURE"), None)
             rects = aperture_rects(cp, b["cps"]["devices"])
+            if cutout:
+                # 電子：開口是 cutout（jaw 是施源器設定的大框）
+                xs_c, ys_c = [q[0] for q in cutout], [q[1] for q in cutout]
+                rects = [(min(xs_c), max(xs_c), min(ys_c), max(ys_c))]
             s = src[i]
             if rects:
-                quads = iso_plane_points_lps(rects, iso, g, c, f, position)
+                quads = (polygon_quads_lps(cutout, iso, g, c, f, position) if cutout
+                         else iso_plane_points_lps(rects, iso, g, c, f, position))  # fmt: skip
                 polys.append(
                     {
                         "quads": _apply(to_primary, quads.reshape(-1, 3)).reshape(-1, 4, 3).tolist(),

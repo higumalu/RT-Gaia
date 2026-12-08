@@ -61,6 +61,30 @@ describe('schema → 表單', () => {
     expect(missingRequired(op, d)).toEqual(['種子']);
     expect(missingRequired(op, { ...d, seed_ijk: [1, 2, 3] })).toEqual([]);
   });
+  it('多選結構清單：預設空陣列、至少選一個；x-hidden 的舊欄位不顯示', () => {
+    const bool: OpDescriptor = {
+      op: 'boolean',
+      label: 'boolean',
+      description: '',
+      paramsSchema: {
+        type: 'object',
+        required: ['mode'],
+        properties: {
+          other_structure_ids: { type: 'array', minItems: 1, title: '其他結構', 'x-ui-widget': 'structure-list' },
+          other_structure_id: { type: 'string', title: '另一個結構', 'x-ui-widget': 'structure-picker', 'x-hidden': true },
+          mode: { type: 'string', enum: ['union'], default: 'union', title: '運算', 'x-ui-widget': 'enum' },
+        },
+      },
+    };
+    expect(fieldsOf(bool).map((x) => [x.name, x.widget, x.minItems])).toEqual([
+      ['other_structure_ids', 'structure-list', 1],
+      ['mode', 'enum', undefined],
+    ]);
+    const d = defaultParams(bool);
+    expect(d).toEqual({ other_structure_ids: [], mode: 'union' });
+    expect(missingRequired(bool, d)).toEqual(['其他結構']);
+    expect(missingRequired(bool, { ...d, other_structure_ids: ['a', 'b'] })).toEqual([]);
+  });
   it('顏色輪替與十六進位；TG-263 文字', () => {
     expect(nextColor([])).toEqual(STRUCTURE_COLORS[0]);
     expect(nextColor([STRUCTURE_COLORS[0]!])).toEqual(STRUCTURE_COLORS[1]);

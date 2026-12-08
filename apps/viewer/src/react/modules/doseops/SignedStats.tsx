@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 
 import type { ViewerPanelProps } from '../../panels/types';
 import { t } from '../../../core/i18n';
+import { backendMessage } from '../../../core/transport/errors';
 
 interface Stats {
   readonly max_pos_gy: number | null;
@@ -37,7 +38,7 @@ export function SignedStats({ api, seriesId }: { api: ViewerPanelProps['api']; s
     setErr(null);
     http.getJson<{ whole: Stats; structures: Row[] }>(`/dose/${encodeURIComponent(seriesId)}/signed-stats?structure_ids=${encodeURIComponent(key)}`).then(
       (r) => !cancelled && setData(r),
-      (e: unknown) => !cancelled && setErr(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => !cancelled && setErr(backendMessage(e)),
     );
     return () => {
       cancelled = true;

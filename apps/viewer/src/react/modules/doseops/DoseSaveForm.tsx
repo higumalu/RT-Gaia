@@ -29,6 +29,8 @@ export function DoseSaveForm({ api, result }: { api: ViewerPanelProps['api']; re
   const [confirmPhysical, setConfirmPhysical] = useState(false);
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<DoseJobInfo | null>(null);
+  // 形變配準還沒有 DICOM 物件 → 伺服器跟著匯出一份（RTDOSE 參照它）；這裡給它的下載
+  const [companions, setCompanions] = useState<JobInfo[]>([]);
   const alive = useRef(true);
   const { http } = api;
   useEffect(() => {
@@ -45,15 +47,22 @@ export function DoseSaveForm({ api, result }: { api: ViewerPanelProps['api']; re
   const run = async (): Promise<void> => {
     setBusy(true);
     try {
-      const started = await http.postJson<{ job_id: string }>(
+      const started = await http.postJson<{ job_id: string; registration_exports?: readonly { job_id: string }[] }>(
         `/dose/${encodeURIComponent(result.series_id)}/save`,
         saveBody({ purpose, anonymize, tags, physical, confirmPhysical }),
       );
+      setCompanions([]);
+      const ids = [started.job_id, ...(started.registration_exports ?? []).map((c) => c.job_id)];
+      const latest = new Map<string, JobInfo>();
       for (;;) {
-        const j = await http.getJson<DoseJobInfo>(`/jobs/${encodeURIComponent(started.job_id)}`);
+        for (const id of ids) {
+          if (latest.has(id) && isTerminal(latest.get(id)!.status)) continue;
+          latest.set(id, await http.getJson<DoseJobInfo>(`/jobs/${encodeURIComponent(id)}`));
+        }
         if (!alive.current) return;
-        setJob(j);
-        if (isTerminal(j.status)) break;
+        setJob(latest.get(started.job_id) as DoseJobInfo);
+        setCompanions(ids.slice(1).map((id) => latest.get(id)!));
+        if (ids.every((id) => isTerminal(latest.get(id)!.status))) break;
         await new Promise((r) => setTimeout(r, POLL_MS));
       }
     } catch (e) {
@@ -73,6 +82,14 @@ export function DoseSaveForm({ api, result }: { api: ViewerPanelProps['api']; re
         <dd>{result.summation_type_for_save ?? '—'}</dd>
         <dt>{t('參照計畫')}</dt>
         <dd>{result.plan_sop_uids.length}</dd>
+        {result.spatial_transform && result.spatial_transform !== 'NONE' && (
+          <>
+            <dt>SpatialTransformOfDose</dt>
+            <dd title={t('參照用到的配準（REG／DIR）；病例裡存的形變配準還沒有 DICOM 檔時會一起匯出一份')}>
+              {result.spatial_transform} · {t('參照配準 {n} 個', { n: result.spatial_registrations?.length ?? 0 })}
+            </dd>
+          </>
+        )}
       </dl>
       {result.physical_allowed && (
         <fieldset className="dose-type-choice">
@@ -148,6 +165,20 @@ export function DoseSaveForm({ api, result }: { api: ViewerPanelProps['api']; re
             </>
           )}
           {job.status === 'failed' && <p className="error">{job.error}</p>}
+          {companions.map((c) => (
+            <p key={c.job_id} className="small">
+              {t('RTDOSE 參照的形變配準（一起匯出）：')}{' '}
+              {c.status === 'done' ? (
+                <a className="download" href={c.download_url ?? '#'}>
+                  {t('⤓ 下載{p0}', { p0: formatBytes(c.bytes) })}
+                </a>
+              ) : c.status === 'failed' ? (
+                <span className="error">{c.error}</span>
+              ) : (
+                <span className="muted">{t('寫檔中…')}</span>
+              )}
+            </p>
+          ))}
         </div>
       )}
     </div>

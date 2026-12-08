@@ -1,0 +1,1328 @@
+{
+ "dataset_id": "pub-narayanasamy2016-versahd-electron",
+ "name": "Versa HD electrons 6–15 MeV (Narayanasamy 2016)",
+ "particle": "electron",
+ "machine": {
+  "manufacturer": "Elekta",
+  "model": "Versa HD",
+  "name": ""
+ },
+ "source": {
+  "kind": "literature",
+  "citation": "Narayanasamy G, Saenz D, Cruz W, Ha CS, Papanikolaou N, Stathakis S. Commissioning an Elekta Versa HD linear accelerator. J Appl Clin Med Phys. 2016;17(1):179. doi:10.1120/jacmp.v17i1.5799",
+  "licence": "CC BY 3.0",
+  "url": "https://doi.org/10.1120/jacmp.v17i1.5799",
+  "note": "One Elekta Versa HD, PTW MP3-M water tank, PTW Semiflex 31010 (ionization converted to dose with stopping-power ratios), SSD 100 cm; electron cutout sizes are specified at 95 cm from the source."
+ },
+ "measurements": [
+  {
+   "measurement_id": "narayanasamy2016-t4-dmax_mm-6",
+   "kind": "scalar",
+   "quantity": "dmax_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     12.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, dmax(cm) (depth of the dose maximum; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d90_mm-6",
+   "kind": "scalar",
+   "quantity": "d90_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     17.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, D90(cm) (depth of 90 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d80_mm-6",
+   "kind": "scalar",
+   "quantity": "d80_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     19.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, D80(cm) (depth of 80 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d50_mm-6",
+   "kind": "scalar",
+   "quantity": "d50_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     24.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, D50(cm) (depth of 50 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-rp_mm-6",
+   "kind": "scalar",
+   "quantity": "rp_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     30.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, Rp(cm) (practical range, from the PDD of the 20 x 20 cm2 applicator (Methods); cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-r50_ionization_mm-6",
+   "kind": "scalar",
+   "quantity": "r50_ionization_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     23.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, R50(cm) (depth of 50 % ionization; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-e0_mev-6",
+   "kind": "scalar",
+   "quantity": "e0_mev",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     5.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, E0(Mev) (E0 = 2.33 R50 (TG-25), derived)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-ds_percent-6",
+   "kind": "scalar",
+   "quantity": "ds_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     79.8
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, Ds(%) (surface dose at 0.5 mm depth on the central axis)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dx_percent-6",
+   "kind": "scalar",
+   "quantity": "dx_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     0.9
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 6 MeV, Dx(%) (bremsstrahlung tail extrapolated to Rp)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dmax_mm-9",
+   "kind": "scalar",
+   "quantity": "dmax_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     18.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, dmax(cm) (depth of the dose maximum; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d90_mm-9",
+   "kind": "scalar",
+   "quantity": "d90_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     26.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, D90(cm) (depth of 90 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d80_mm-9",
+   "kind": "scalar",
+   "quantity": "d80_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     29.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, D80(cm) (depth of 80 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d50_mm-9",
+   "kind": "scalar",
+   "quantity": "d50_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     34.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, D50(cm) (depth of 50 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-rp_mm-9",
+   "kind": "scalar",
+   "quantity": "rp_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     43.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, Rp(cm) (practical range, from the PDD of the 20 x 20 cm2 applicator (Methods); cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-r50_ionization_mm-9",
+   "kind": "scalar",
+   "quantity": "r50_ionization_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     34.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, R50(cm) (depth of 50 % ionization; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-e0_mev-9",
+   "kind": "scalar",
+   "quantity": "e0_mev",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     8.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, E0(Mev) (E0 = 2.33 R50 (TG-25), derived)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-ds_percent-9",
+   "kind": "scalar",
+   "quantity": "ds_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     83.5
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, Ds(%) (surface dose at 0.5 mm depth on the central axis)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dx_percent-9",
+   "kind": "scalar",
+   "quantity": "dx_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     1.3
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 9 MeV, Dx(%) (bremsstrahlung tail extrapolated to Rp)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dmax_mm-12",
+   "kind": "scalar",
+   "quantity": "dmax_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     24.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, dmax(cm) (depth of the dose maximum; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d90_mm-12",
+   "kind": "scalar",
+   "quantity": "d90_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     35.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, D90(cm) (depth of 90 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d80_mm-12",
+   "kind": "scalar",
+   "quantity": "d80_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     38.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, D80(cm) (depth of 80 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d50_mm-12",
+   "kind": "scalar",
+   "quantity": "d50_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     46.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, D50(cm) (depth of 50 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-rp_mm-12",
+   "kind": "scalar",
+   "quantity": "rp_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     56.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, Rp(cm) (practical range, from the PDD of the 20 x 20 cm2 applicator (Methods); cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-r50_ionization_mm-12",
+   "kind": "scalar",
+   "quantity": "r50_ionization_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     45.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, R50(cm) (depth of 50 % ionization; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-e0_mev-12",
+   "kind": "scalar",
+   "quantity": "e0_mev",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     10.6
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, E0(Mev) (E0 = 2.33 R50 (TG-25), derived)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-ds_percent-12",
+   "kind": "scalar",
+   "quantity": "ds_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     87.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, Ds(%) (surface dose at 0.5 mm depth on the central axis)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dx_percent-12",
+   "kind": "scalar",
+   "quantity": "dx_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     2.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 12 MeV, Dx(%) (bremsstrahlung tail extrapolated to Rp)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dmax_mm-15",
+   "kind": "scalar",
+   "quantity": "dmax_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     26.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, dmax(cm) (depth of the dose maximum; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d90_mm-15",
+   "kind": "scalar",
+   "quantity": "d90_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     44.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, D90(cm) (depth of 90 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d80_mm-15",
+   "kind": "scalar",
+   "quantity": "d80_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     49.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, D80(cm) (depth of 80 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-d50_mm-15",
+   "kind": "scalar",
+   "quantity": "d50_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     58.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, D50(cm) (depth of 50 % dose; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-rp_mm-15",
+   "kind": "scalar",
+   "quantity": "rp_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     71.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, Rp(cm) (practical range, from the PDD of the 20 x 20 cm2 applicator (Methods); cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-r50_ionization_mm-15",
+   "kind": "scalar",
+   "quantity": "r50_ionization_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     58.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, R50(cm) (depth of 50 % ionization; cm → mm)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-e0_mev-15",
+   "kind": "scalar",
+   "quantity": "e0_mev",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     13.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, E0(Mev) (E0 = 2.33 R50 (TG-25), derived)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-ds_percent-15",
+   "kind": "scalar",
+   "quantity": "ds_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     91.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, Ds(%) (surface dose at 0.5 mm depth on the central axis)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t4-dx_percent-15",
+   "kind": "scalar",
+   "quantity": "dx_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     100,
+     100
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000
+   },
+   "points": [
+    [
+     3.7
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 4, 15 MeV, Dx(%) (bremsstrahlung tail extrapolated to Rp)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-6-y",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "y"
+   },
+   "points": [
+    [
+     104.5
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Flatness (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-6-x",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "x"
+   },
+   "points": [
+    [
+     104.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Flatness (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-6-y",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "y"
+   },
+   "points": [
+    [
+     100.6
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Symmetry (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-6-x",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "x"
+   },
+   "points": [
+    [
+     100.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Symmetry (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-6-y",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "y"
+   },
+   "points": [
+    [
+     11.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Average Penumbra (mm) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-6-x",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 6.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 9.5,
+    "axis": "x"
+   },
+   "points": [
+    [
+     10.9
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 6 MeV, depth 9.5 mm (0.5 R90), Average Penumbra (mm) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-9-y",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "y"
+   },
+   "points": [
+    [
+     104.8
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Flatness (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-9-x",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "x"
+   },
+   "points": [
+    [
+     104.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Flatness (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-9-y",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "y"
+   },
+   "points": [
+    [
+     100.9
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Symmetry (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-9-x",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "x"
+   },
+   "points": [
+    [
+     100.5
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Symmetry (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-9-y",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "y"
+   },
+   "points": [
+    [
+     10.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Average Penumbra (mm) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-9-x",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 9.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 14.3,
+    "axis": "x"
+   },
+   "points": [
+    [
+     10.0
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 9 MeV, depth 14.3 mm (0.5 R90), Average Penumbra (mm) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-12-y",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "y"
+   },
+   "points": [
+    [
+     104.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Flatness (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-12-x",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "x"
+   },
+   "points": [
+    [
+     104.1
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Flatness (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-12-y",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "y"
+   },
+   "points": [
+    [
+     100.6
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Symmetry (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-12-x",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "x"
+   },
+   "points": [
+    [
+     100.7
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Symmetry (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-12-y",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "y"
+   },
+   "points": [
+    [
+     10.1
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Average Penumbra (mm) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-12-x",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 12.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 18.9,
+    "axis": "x"
+   },
+   "points": [
+    [
+     9.9
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 12 MeV, depth 18.9 mm (0.5 R90), Average Penumbra (mm) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-15-y",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "y"
+   },
+   "points": [
+    [
+     103.8
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Flatness (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-flatness_percent-15-x",
+   "kind": "scalar",
+   "quantity": "flatness_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "x"
+   },
+   "points": [
+    [
+     104.6
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Flatness (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-15-y",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "y"
+   },
+   "points": [
+    [
+     100.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Symmetry (%) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-symmetry_percent-15-x",
+   "kind": "scalar",
+   "quantity": "symmetry_percent",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "x"
+   },
+   "points": [
+    [
+     101.5
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Symmetry (%) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-15-y",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "y"
+   },
+   "points": [
+    [
+     10.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Average Penumbra (mm) In‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  },
+  {
+   "measurement_id": "narayanasamy2016-t5-penumbra_80_20_mm-15-x",
+   "kind": "scalar",
+   "quantity": "penumbra_80_20_mm",
+   "conditions": {
+    "energy_mev": 15.0,
+    "applicator_mm": [
+     200,
+     200
+    ],
+    "cutout": "none",
+    "ssd_mm": 1000,
+    "depth_mm": 24.0,
+    "axis": "x"
+   },
+   "points": [
+    [
+     10.1
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Narayanasamy 2016 Table 5, 15 MeV, depth 24 mm (0.5 R90), Average Penumbra (mm) Cross‐plane (in-plane = y, cross-plane = x; within 80 % of the FWHM, penumbra 80 %–20 % of the CAX value)"
+  }
+ ],
+ "note": "The Table 5 penumbra was read with a 0.125 cc chamber (5.5 mm diameter), which the article reports widens photon penumbra by 1.5–2.5 mm. Table 4 is from the 10 x 10 cm2 applicator without a custom cutout, except Rp (20 x 20 cm2 applicator)."
+}

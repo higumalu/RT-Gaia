@@ -246,6 +246,25 @@ def test_run_uses_the_chosen_image_series(driver: Session) -> None:
         assert r.status_code == 422 and r.json()["code"] == "PL-SCHEMA"
 
 
+def test_run_without_study_finds_the_case_of_the_image_series(driver: Session) -> None:
+    """同一個人開著兩個病例（兩個分頁）：plugin 只帶影像序列、沒帶病例時，用有這個序列的那個病例；
+    以前退回「最近開的」→ 開到另一個病例、序列對不上（422）。什麼都沒帶又開著兩個病例 → 409，不猜。"""
+    rt = driver._app.state.rtgaia
+    first = _api(driver, "POST", "/api/v1/_test/load", CONTOURER, json={"source": "phantom:two_series"}).json()
+    series = [fg["series_id"] for fg in first["scene"]["gridSet"]["frame_groups"]]
+    second = _api(driver, "POST", "/api/v1/_test/load", CONTOURER, json={"source": "phantom:landmark"}).json()
+    assert second["study_id"] != first["study_id"]
+    with Served(fake_plugin()) as fp:
+        assert _api(driver, "POST", "/api/v1/plugins", ADMIN, json={"endpoint": fp.url}).status_code == 201
+        body = {"params": {"n": 1}, "image_series_id": series[1]}
+        r = _api(driver, "POST", "/api/v1/plugins/fake-x/run", CONTOURER, json=body)
+        assert r.status_code == 202, r.text
+        job = asyncio.run(rt.job_queue_async()).jobs[r.json()["job_id"]]
+        assert job.request["study_id"] == first["study_id"] and job.request["series_id"] == series[1]
+        r = _api(driver, "POST", "/api/v1/plugins/fake-x/run", CONTOURER, json={"params": {"n": 1}})
+        assert r.status_code == 409 and r.json()["code"] == "AMBIGUOUS_SESSION", r.text
+
+
 # ── e2e：真宿主 ＋ hello plugin ────────────────────────────────────────────────
 
 
@@ -590,6 +609,63 @@ DB_URL = os.environ.get("RTGAIA_TEST_DB_URL", "")
 
 
 @pytest.mark.db
+@pytest.mark.e2e
+def test_agent_auto_contour_runs_the_nnunet_plugin_end_to_end(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Agent 用自動圈選模型畫 OAR：真宿主＋真的 nnU-Net plugin（假引擎，不用權重）。開 job、等它做完、結果從暫存區
+    合成到 Agent 建的 `<name>_AI`、這次的暫存結構丟掉；模型沒涵蓋的名稱回 `missing`；開執行時列出模型涵蓋的 OAR。"""
+    from rtgaia_testbe.api import create_app
+
+    monkeypatch.setenv("RTGAIA_PLUGIN_ARTIFACTS", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("RTGAIA_PLUGIN_DATA", str(tmp_path / "nnunet-data"))
+    monkeypatch.setenv("RTGAIA_SEG_ENGINE", "fake")
+    monkeypatch.setenv("RTGAIA_PLUGIN_TICK_SECONDS", "0.5")
+    host_port = _free_port()
+    monkeypatch.setenv("RTGAIA_PUBLIC_URL", f"http://127.0.0.1:{host_port}")
+    host_app = create_app(test_api=True)
+    host = Served.__new__(Served)
+    host.port = host_port
+    host.server = uvicorn.Server(
+        uvicorn.Config(host_app, host="127.0.0.1", port=host_port, log_level="warning", access_log=False)
+    )
+    host.thread = threading.Thread(target=host.server.run, daemon=True)
+    nnunet = _load_example("plugin-nnunet")
+    engine = sys.modules["engine"]
+    # 假引擎：HU > 0 → Fake_Body、HU > 100 → Fake_Core；讓它們對到 TG-263 的 OAR
+    monkeypatch.setattr(
+        engine.FakeEngine,
+        "labels",
+        lambda self: {
+            1: {"name": "Fake_Body", "color": [255, 200, 0], "tg263": "Heart"},
+            2: {"name": "Fake_Core", "color": [0, 160, 255], "tg263": "Esophagus"},
+        },
+    )
+    with host, Served(nnunet) as plugin:
+        c = httpx.Client(base_url=host.url, timeout=120.0)
+        s = Session(base_url=host.url, user="bob")
+        loaded = s.load("phantom:landmark")
+        study_id = loaded.get("studyId") or loaded.get("study_id")
+        assert c.post("/api/v1/plugins", json={"endpoint": plugin.url}, headers=ADMIN).status_code == 201
+        made = {}
+        for name in ("Heart_AI", "Esophagus_AI", "Brainstem_AI"):
+            r = c.post(f"/api/v1/studies/{study_id}/structures", json={"name": name}, headers=CONTOURER)
+            assert r.status_code == 201, r.text
+            made[name] = r.json()["structure_id"]
+        body = {"structures": [{"structure_id": sid, "name": n.removesuffix("_AI")} for n, sid in made.items()]}
+        r = c.post(f"/api/v1/studies/{study_id}/agent-auto-contour", json=body, headers=CONTOURER)
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert out["missing"] == ["Brainstem"] and out["job_id"]
+        got = {x["model_roi"]: x["volume_cc"] for x in out["items"]}
+        assert set(got) == {"Heart", "Esophagus"} and got["Heart"] > got["Esophagus"] > 0
+        listed = {
+            e["structure_id"]: e for e in c.get(f"/api/v1/studies/{study_id}/structures", headers=CONTOURER).json()
+        }
+        assert listed[made["Heart_AI"]]["volume_cc"] == pytest.approx(got["Heart"], abs=0.01)
+        assert listed[made["Brainstem_AI"]]["volume_cc"] == 0
+        # 這次 job 的暫存結構已經丟掉（合進 Agent 的結構了）
+        assert not [e for e in listed.values() if e.get("structure_set_kind") == "transient"]
+
+
 def test_plugin_job_kind_fits_db_column(tmp_path, monkeypatch) -> None:
     """🔴 `job.kind` 原本 varchar(16)，`plugin:nnunet-oar` 17 字 → 500（實測撞到）。
 

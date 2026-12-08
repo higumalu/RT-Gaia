@@ -14,8 +14,9 @@ item 的 FoR 是 CBCT，那個矩陣就是 CBCT → primary，正好是 `transfo
 矩陣在 DICOM 裡是 **row-major** 16 個 DS；`FrameGroup.secondary_rigid` 吃的也是
 row-major numpy 4×4，wire 上才轉 column-major（F4 會抓到轉錯的那一種）。
 
-⚠️ `DeformableRegistrationSequence`（DIR，SOP Class …66.3）**不在這裡處理**：
-DVF 無法用 4×4 表示，那是後端重採樣那條路，留給下一批。
+`DeformableRegistrationSequence`（DIR，SOP Class …66.3）：這裡只取它的剛性部分（(Post·Pre)⁻¹，見
+`registration_dicom`）當成一般的 item —— 病例裡沒有剛性 REG 時次要影像照它擺放；形變本身（DVF）由
+`registration_dicom.read_deformable_registration` 讀、當成病例的形變配準（`Dataset.deformable_registrations`）。
 """
 
 from __future__ import annotations
@@ -55,6 +56,8 @@ class SpatialRegistration:
     series_date: str
     items: tuple[RegistrationItem, ...]
     referenced_series_uids: tuple[str, ...]
+    deformable: bool = False
+    """DIR：items 是各個來源的剛性部分（形變另外讀）。"""
 
     def item_for(self, source_for: str) -> RegistrationItem | None:
         return next((i for i in self.items if i.source_frame_of_reference_uid == source_for), None)
@@ -68,12 +71,8 @@ def read_registration(path: str | Path) -> SpatialRegistration:
     p = Path(path)
     ds = pydicom.dcmread(str(p), stop_before_pixels=True)
     require(str(ds.get("Modality", "")) == "REG", "RG1", "不是 REG", path=str(p))
-    require(
-        not ds.get("DeformableRegistrationSequence"),
-        "RG2",
-        "這是 Deformable Spatial Registration（DIR）—— DVF 無法用 4×4 表示，目前不支援",
-        path=str(p),
-    )
+    if ds.get("DeformableRegistrationSequence"):
+        return _deformable_as_rigid(p, ds)
     target = str(ds.get("FrameOfReferenceUID", "") or "")
     require(bool(target), "RG3", "REG 缺少 FrameOfReferenceUID（登錄的參考 FoR）", path=str(p))
 
@@ -116,6 +115,39 @@ def read_registration(path: str | Path) -> SpatialRegistration:
     )
 
 
+def _deformable_as_rigid(p: Path, ds: Any) -> SpatialRegistration:
+    """DIR 的每個 item 只取剛性部分：A ＝ (Post·Pre)⁻¹（來源 → 登錄空間），跟 REG 的 item 同一個方向。"""
+    from ..registration_dicom import read_deformable_registration
+
+    target = str(ds.get("FrameOfReferenceUID", "") or "")
+    require(bool(target), "RG3", "REG 缺少 FrameOfReferenceUID（登錄的參考 FoR）", path=str(p))
+    try:
+        parts = read_deformable_registration(p, with_vectors=False)
+    except (ValueError, AttributeError, KeyError) as exc:
+        require(False, "RG2", "Deformable Spatial Registration 讀不懂", path=str(p), error=str(exc))
+        raise
+    items = tuple(
+        RegistrationItem(
+            source_frame_of_reference_uid=x.moving_frame_of_reference_uid,
+            target_frame_of_reference_uid=target,
+            matrix_row_major=x.matrix,
+            matrix_type=x.matrix_type,
+        )
+        for x in parts
+        if x.moving_frame_of_reference_uid and x.moving_frame_of_reference_uid != target
+    )
+    return SpatialRegistration(
+        path=p,
+        sop_instance_uid=str(ds.get("SOPInstanceUID", "") or ""),
+        series_instance_uid=str(ds.get("SeriesInstanceUID", "") or ""),
+        frame_of_reference_uid=target,
+        series_date=str(ds.get("SeriesDate", "") or ""),
+        items=items,
+        referenced_series_uids=tuple(str(x.SeriesInstanceUID) for x in ds.get("ReferencedSeriesSequence", []) or []),
+        deformable=True,
+    )
+
+
 @dataclass(frozen=True)
 class ResolvedTransform:
     matrix_row_major: np.ndarray
@@ -151,7 +183,7 @@ def resolve(
             source="REG",
             sop_instance_uid=reg.sop_instance_uid or None,
             matrix_type=(src_item or pri_item).matrix_type if (src_item or pri_item) else None,
-            description=f"REG {reg.series_date}".strip(),
+            description=(f"DIR {reg.series_date}（剛性部分）" if reg.deformable else f"REG {reg.series_date}").strip(),
         )
         if reg.frame_of_reference_uid == primary_for and src_item is not None:
             return ResolvedTransform(src_item.matrix_row_major, info)

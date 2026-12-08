@@ -27,7 +27,7 @@ import httpx
 import numpy as np
 from engine import Engine, make_engine
 from fastapi import HTTPException, Request
-from rtgaia_plugin_sdk import PluginApp, RunContext, read_nifti, require_role, write_nifti
+from rtgaia_plugin_sdk import PluginApp, RunContext, grids_equal, read_nifti, require_role, write_nifti
 
 PLUGIN_ID = "nnunet-oar"
 VERSION = "0.2.2"
@@ -192,6 +192,16 @@ def _predict_remote(in_path: Path, out_dir: Path, roi: list[str] | None, ctx: Ru
     return out
 
 
+def _resample_labels(seg: np.ndarray, seg_grid: Any, grid: Any) -> np.ndarray:
+    """labelmap 從 `seg_grid` 最近鄰取樣到 `grid`（病人座標對病人座標；網格外 ＝ 0）。"""
+    import SimpleITK as sitk
+    from rtgaia_plugin_sdk.geometry import to_sitk
+
+    reference = to_sitk(np.zeros(tuple(reversed(grid.size)), dtype=np.uint8), grid)
+    moved = sitk.Resample(to_sitk(seg, seg_grid), reference, sitk.Transform(), sitk.sitkNearestNeighbor, 0)
+    return sitk.GetArrayFromImage(moved)
+
+
 def run(ctx: RunContext) -> None:
     volume, grid = ctx.fetch_image()
     ctx.progress(5, "prepare")
@@ -210,8 +220,12 @@ def run(ctx: RunContext) -> None:
         seg_path = (_predict_remote if mode == "remote" else _predict_local)(in_path, tmpdir, roi, ctx)
         ctx.progress(80, "publish")
         seg, seg_grid = read_nifti(seg_path, frame_of_reference_uid=grid.frame_of_reference_uid)
-        if seg.shape != volume.shape:
-            raise RuntimeError(f"output shape {seg.shape} differs from the input {volume.shape}")
+        if grids_equal(seg_grid, grid) is not None:
+            # 遠端服務（或引擎）回的不在輸入的網格上（例：停在模型自己的 spacing）→ 最近鄰取樣回輸入網格；
+            # 宿主只收同一個網格的 labelmap
+            # （以前只比形狀：形狀不同直接失敗，形狀相同但 spacing／origin 不同會被宿主 B3 拒收）
+            ctx.progress(82, "resample to the input grid")
+            seg, seg_grid = _resample_labels(seg, seg_grid, grid), grid
         url = ctx.publish_nifti("seg.nii.gz", seg.astype(np.uint8 if seg.max() < 256 else np.uint16), seg_grid)
 
     present = set(np.unique(seg).tolist())

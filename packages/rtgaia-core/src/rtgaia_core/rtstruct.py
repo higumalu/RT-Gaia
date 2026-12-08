@@ -157,6 +157,7 @@ def build_rtstruct(
     operator: str = "",
     charset: str | None = "ISO_IR 192",
     series_description: str = "",
+    sop_instance_uid: str | None = None,
 ) -> FileDataset:
     """組出一份最小但可被 pydicom 讀回的 RTSTRUCT。
 
@@ -168,7 +169,8 @@ def build_rtstruct(
     now = dt.datetime.now()
     file_meta = FileMetaDataset()
     file_meta.MediaStorageSOPClassUID = RTSTRUCT_SOP_CLASS
-    file_meta.MediaStorageSOPInstanceUID = new_uid()  # 前綴來自 RTGAIA_UID_ROOT（預設 pydicom）
+    # 前綴來自 RTGAIA_UID_ROOT（預設 pydicom）；呼叫端先給定 ＝ 別的物件（例如建議計畫）已經參照了它
+    file_meta.MediaStorageSOPInstanceUID = sop_instance_uid or new_uid()
     file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
     file_meta.ImplementationClassUID = implementation_class_uid()
     file_meta.ImplementationVersionName = IMPLEMENTATION_VERSION_NAME
@@ -194,8 +196,7 @@ def build_rtstruct(
     ds.SeriesDescription = (series_description or description or label)[:64]
     if description:
         ds.StructureSetDescription = description[:1024]
-    if operator:
-        ds.OperatorsName = operator[:64]
+    ds.OperatorsName = operator[:64]  # RT Series 模組 Type 2：沒有也要寫（空值）
     who = identity if identity is not None else ANONYMOUS_IDENTITY
     for tag in ("PatientName", "PatientID", "PatientBirthDate", "PatientSex"):
         setattr(ds, tag, who.get(tag, ""))
@@ -213,6 +214,10 @@ def build_rtstruct(
                 setattr(ds, tag, identity[tag])
     if not getattr(ds, "StudyDate", ""):
         ds.StudyDate = ds.StructureSetDate
+    # General Study 模組的 Type 2：匿名（或原影像沒有）也要有這些屬性，值可以空（PS3.3 C.7.2.1）
+    for tag in ("StudyID", "StudyTime", "AccessionNumber", "ReferringPhysicianName"):
+        if tag not in ds:
+            setattr(ds, tag, "")
     ds.SeriesNumber = 1
     image_sop_class = UID(image_sop_class_uid) if image_sop_class_uid else CT_IMAGE_SOP_CLASS
     n_slices = int(grid.size[2])
@@ -287,6 +292,15 @@ def build_rtstruct(
         obs.ReferencedROINumber = n
         obs.RTROIInterpretedType = st.get("interpreted_type") or "ORGAN"
         obs.ROIInterpreter = ""
+        dens = st.get("density_override")
+        if dens and dens.get("property") == "MATERIAL" and dens.get("value"):
+            key = str(dens.get("material") or "")
+            obs.ROIPhysicalPropertiesSequence = material_properties(key, float(dens["value"]))
+        elif dens and dens.get("property") and dens.get("value"):
+            pp = Dataset()
+            pp.ROIPhysicalProperty = str(dens["property"])
+            pp.ROIPhysicalPropertyValue = float(dens["value"])
+            obs.ROIPhysicalPropertiesSequence = [pp]
         obs_seq.append(obs)
 
     ds.StructureSetROISequence = roi_seq
@@ -323,3 +337,29 @@ def _has_non_ascii(ds: Dataset) -> bool:
 
     visit(ds)
     return found
+
+
+def material_properties(key: str, density: float) -> list[Dataset]:
+    """材料覆寫 → `ROIPhysicalPropertiesSequence`：質量密度 ＋ 元素組成（ELEM_FRACTION，PS3.3 C.8.8.8）。
+    讀回來時組成對得上材料表的就還原成同一個材料（`loaders.rtstruct.density_property`）。"""
+    from rtgaia_dosecalc.ct_calibration import IMPLANT_MATERIALS
+    from rtgaia_dosecalc.gpumc.tables import ATOMIC
+
+    rho = Dataset()
+    rho.ROIPhysicalProperty = "MASS_DENSITY"
+    rho.ROIPhysicalPropertyValue = float(density)
+    out = [rho]
+    comp = (IMPLANT_MATERIALS.get(key) or {}).get("composition") or {}
+    if comp:
+        el = Dataset()
+        el.ROIPhysicalProperty = "ELEM_FRACTION"
+        el.ROIPhysicalPropertyValue = 1.0
+        items = []
+        for sym, frac in comp.items():
+            it = Dataset()
+            it.ROIElementalCompositionAtomicNumber = int(ATOMIC[sym][0])
+            it.ROIElementalCompositionAtomicMassFraction = float(frac)
+            items.append(it)
+        el.ROIElementalCompositionSequence = items
+        out.append(el)
+    return out

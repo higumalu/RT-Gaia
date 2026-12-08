@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import type { ViewerApi } from '../../../core';
 import { fetchPlans, type PlanInfo } from './model';
+import { backendMessage } from '../../../core/transport/errors';
 
 export interface PlansState {
   readonly plans: readonly PlanInfo[];
@@ -28,7 +29,7 @@ export function usePlans(api: Pick<ViewerApi, 'http'> & { state: Pick<ViewerApi[
         if (!cancelled) setSt({ plans: r.plans, loading: false, error: null });
       },
       (e: unknown) => {
-        if (!cancelled) setSt({ plans: [], loading: false, error: e instanceof Error ? e.message : String(e) });
+        if (!cancelled) setSt({ plans: [], loading: false, error: backendMessage(e) });
       },
     );
     return () => {

@@ -1,6 +1,6 @@
 [project]
 name = "rtgaia-testbe"
-version = "0.1.0"
+version = "0.2.0"
 description = "RT-Gaia test backend (test double): synthetic phantoms, fault injection, /api/v1/_test/* and a verification driver; the rtgaia-testbe CLI is rtgaia-server plus --test-api"
 license = "MIT"
 requires-python = ">=3.11"

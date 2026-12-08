@@ -46,6 +46,7 @@ async def create_grids(study_id: str, request: Request, app: AppState = Depends(
     # Session 自己的狀態，重新協商不該歸零（client_seq 水位在 Case，不必抄）
     rebuilt.layer_overrides = session.layer_overrides
     rebuilt.connections = session.connections
+    rebuilt.slot = session.slot  # 背景 session（伺服器端的 agent）重新協商之後還是背景的
     app.store.put(rebuilt)
 
     payload = {

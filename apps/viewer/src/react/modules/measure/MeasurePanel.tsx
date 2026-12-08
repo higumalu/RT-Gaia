@@ -46,7 +46,7 @@ export function MeasurePanel({ api }: ViewerPanelProps): React.JSX.Element {
           {tableCell === null ? (
             putTarget !== null && (
               <button type="button" className="reset" title={t('把量測表放到「{p0}」那一格', { p0: putTarget.label ?? putTarget.cellId })} onClick={() => api.commands.setCellContent(putTarget.cellId, { kind: 'panel', panelId: MEASURE_TABLE_PANEL_ID })}>
-                {t('放到格子')}
+                {api.state.formFactor === 'phone' ? t('放到影像區') : t('放到格子')}
               </button>
             )
           ) : (

@@ -242,6 +242,21 @@ async function onlyStructures(s, keep) {
   await sleep(1500);
 }
 
+/** 不錄的：別人的結構集（不是主要的匯入集、可以「合併到我的」的）隱藏並收起來 —— 前面幾幕在同一個病例留下的結構不入鏡。 */
+async function hideOtherSets(s) {
+  await s.evaluate(`(() => {
+    for (const set of document.querySelectorAll('li.structure-set')) {
+      if (set.dataset.role === 'primary' || !set.querySelector(':scope > .set-header .merge')) continue;
+      const eye = set.querySelector(':scope > .set-header button.eye');
+      if (eye?.getAttribute('aria-pressed') === 'true') eye.click();
+      const exp = set.querySelector(':scope > .set-header button.expander');
+      if (exp?.getAttribute('aria-expanded') === 'true') exp.click();
+    }
+    return true;
+  })()`);
+  await sleep(1200);
+}
+
 const ROI_PANEL = `document.querySelector('.roi-panel')`;
 const POST = `[...document.querySelectorAll('.roi-panel .roi-section')].find((x) => x.querySelector('.roi-section-title')?.textContent.trim() === 'Post-processing')`;
 /** 脊髓腔中心（Pancreas-CT-CB_014 CTDI；第 39 張與第 45 張骨環完整，閾值筆刷不會漏到椎間孔）。 */
@@ -253,12 +268,87 @@ const LUNG4D = { patient: '113_HM10395', study: '1999-11-26', temporal: 'CT4D', 
  * 不出 3D、不出矢狀 —— 版面用 1×1 分割，右格放 BEV／MLC，從頭到尾不建 3D 格。
  */
 const PROTEAS = { patient: 'RPRO29', study: '(no description)', images: ['512×512×355'], rts: ['AP1MTFINAL'] };
+/** Agent 那幾幕：4D-Lung 的 0% 相位（單一影像），概述與看結果的切片。模型連線用 stack.sh agent 建的 `demo`。 */
+const AGENT_CASE = { search: '113_HM10395', study: '1999-11-26', image: 'Gated, 0.0%B' };
+const AGENT_PROFILE = process.env.DEMO_AGENT_PROFILE ?? 'demo';
+const AGENT_MODEL = process.env.DEMO_AGENT_NAME;
+// Agent 那幾幕用自己的帳號：結構寫進這個人自己的結構集，碰不到前面幾幕（4D 的 ITV 等）留在 physicist 結構集裡的東西
+const AGENT_USER = process.env.DEMO_AGENT_USER ?? 'dosimetrist';
+
+/** 沒有這個帳號就用 admin 建（stack.sh 之前建好的 demo 環境沒有它）；介面語言設成錄影的語言。 */
+async function ensureAccount(ctx, username, role, display) {
+  const admin = await ctx.login('admin');
+  const users = await (await fetch(`${ctx.BE}/api/v1/auth/users`, { headers: { cookie: `rtgaia_session=${admin}` } })).json();
+  if (!users.some((u) => u.username === username)) {
+    const r = await fetch(`${ctx.BE}/api/v1/auth/users`, {
+      method: 'POST',
+      headers: { cookie: `rtgaia_session=${admin}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ username, password: process.env.DEMO_PASSWORD ?? 'demo-password-2026', role, display_name: display, must_change_password: false }),
+    });
+    if (!r.ok) throw new Error(`建帳號 ${username}：HTTP ${r.status} ${await r.text()}`);
+  }
+  const who = await ctx.login(username);
+  await fetch(`${ctx.BE}/api/v1/auth/me/preferences`, {
+    method: 'PUT',
+    headers: { cookie: `rtgaia_session=${who}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ 'rtgaia.lang': ctx.LANG }),
+  });
+}
+const AGENT_SUMMARY =
+  process.env.DEMO_AGENT_SUMMARY ??
+  'Squamous cell carcinoma of the left lower lobe near the left hilum, about 5 cm, cT3N0M0, not fit for surgery; definitive radiotherapy. Contour the lung OARs and the GTV.\nDerived structures: PTV = GTV expanded 5 mm (10 mm superior and inferior), then closed 5 mm to fill dents; Lungs-GTV = both lungs minus the GTV; SpinalCord_PRV05 = spinal cord expanded 5 mm.';
+const AGENT_LOOK = [
+  [64, 'The dose of the plan the agent picked, on the tumour slice, with the PTV it built'],
+  [54, 'Lower down: the spinal cord and its planning risk volume'],
+];
+let agentStarted = Date.now();
+
+/** 不錄的：開 4D 的單一相位（相位藏在 4D 組底下：用搜尋把路徑展開，再勾那一相）。 */
+async function openPhase(s, ctx) {
+  await freshLibrary(s, ctx);
+  await s.evaluate(`(() => { const i = ${SEARCH}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(AGENT_CASE.search)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  await s.waitFor(`!!${rowWith('study', AGENT_CASE.study)}`, `study ${AGENT_CASE.study}`, 30000);
+  if (!(await s.evaluate(`!!${rowWith('image', AGENT_CASE.image)}`))) {
+    // 4D 組那一列（緊接在 study 列後面）點開才看得到各相位
+    await s.evaluate(`(() => { const rows = [...document.querySelectorAll('.catalog-tree tr')]; const i = rows.indexOf(${rowWith('study', AGENT_CASE.study)}); rows[i + 1].click(); return true; })()`);
+  }
+  await s.waitFor(`!!${rowWith('image', AGENT_CASE.image)}`, `影像 ${AGENT_CASE.image}`, 30000);
+  await s.evaluate(`(() => { const c = ${rowWith('image', AGENT_CASE.image)}.querySelector('input[type=checkbox]'); if (!c.checked) c.click(); return true; })()`);
+  await sleep(600);
+  await s.evaluate(`(${s.button('Open')}).click(); true`);
+  await waitViewer(s);
+}
 const BEV_CELL = `[...document.querySelectorAll('.viewport-cell')].find((c) => c.innerText.trim().startsWith('BEV'))`;
 const PLUGINS_BUTTON = `document.querySelector('.plugins-menu > button')`;
 const NNUNET_ITEM = `[...document.querySelectorAll('.plugins-dropdown button[role=menuitemcheckbox]')].find((b) => b.textContent.includes('nnU-Net'))`;
 const NNUNET = `document.querySelector('.nnunet-panel')`;
 
 // ── 分鏡 ────────────────────────────────────────────────────────────────────
+// ── 劑量計算（管理頁 ＋ 計畫重算）──────────────────────────────────────────────
+/** 管理頁表格裡名稱開頭是 `name` 的那一列。 */
+const tableRow = (name) => `[...document.querySelectorAll('table.admin-table tbody tr')].find((r) => r.cells[0]?.innerText.trim().startsWith(${JSON.stringify(name)}))`;
+const FIT_ROLE = (dataset) => `[...document.querySelectorAll('.beammodel-fit-datasets tr')].find((r) => r.cells[0]?.innerText.trim() === ${JSON.stringify(dataset)})?.querySelector('select')`;
+/** 草稿：錄之前先跑好的擬合（demo-6xfff ＋ Tanaka 2020，驗證 Akino 2020；約 12 分鐘，不在影片裡等）。 */
+const FIT_DRAFT = 'TrueBeam 6X FFF (public data)';
+const DOSECALC = `document.querySelector('.plan-dosecalc')`;
+
+/** 錄得到的導覽：標頭的 RT-Gaia 選單 → 那一頁。 */
+async function navTo(s, label) {
+  await s.clickOn(`document.querySelector('.brand-button')`, '導覽選單');
+  await sleep(700);
+  await s.clickOn(`[...document.querySelectorAll('.brand-dropdown span.label')].find((x) => x.textContent.trim() === ${JSON.stringify(label)})`, label);
+  await s.waitFor(`document.querySelector('h2')?.textContent.trim() === ${JSON.stringify(label)}`, `${label} 頁`);
+  await sleep(900);
+}
+
+/** 錄得到的捲動：游標移到 (x, y)，滾輪 n 格（正 ＝ 往下）。 */
+async function scrollAt(s, x, y, n) {
+  await s.moveTo(x, y);
+  await sleep(250);
+  await s.wheel(n, { delay: 90 });
+  await sleep(500);
+}
+
 export const SCENES = [
   {
     id: 'library',
@@ -753,11 +843,221 @@ export const SCENES = [
       await sleep(2600);
     },
   },
+  {
+    // 劑量計算的設定：CT 曲線 → 射束資料 → 射束模型（擬合表單 ＋ 擬合好的草稿）。不在總覽影片裡（extra）
+    id: 'dosecalc-admin',
+    extra: true,
+    async setup(s, ctx) {
+      await ensureUser(s, ctx, 'admin');
+      await s.send('Page.navigate', { url: `${ctx.FE}/#/admin/ctcal` });
+      await s.waitFor(`document.querySelector('h2')?.textContent.trim() === 'CT calibration'`, 'CT 校正曲線頁');
+      await sleep(1500);
+      await s.moveTo(1000, 640, 300);
+    },
+    async run(s, rec) {
+      rec.cue('Dose calculation is configured on three admin pages');
+      await sleep(2200);
+      rec.cue('CT calibration: HU to mass density and elemental composition');
+      await s.clickOn(tableRow('Schneider 2000'), 'Schneider 2000');
+      await sleep(3400);
+      rec.cue('Beam data: measurements with their source and licence');
+      await navTo(s, 'Beam data');
+      await sleep(1200);
+      rec.cue('Tables from open-access (CC BY) articles are built in');
+      await s.clickOn(tableRow('TrueBeam 6 MV FFF profiles (Tanaka 2020)'), 'Tanaka 2020');
+      await sleep(800);
+      await scrollAt(s, 1000, 700, 8);
+      await sleep(2600);
+      rec.cue('Beam models: spectrum, source and collimators; the built-in ones are demo models');
+      await navTo(s, 'Beam models');
+      await s.clickOn(tableRow('Demo 6X FFF'), 'Demo 6X FFF');
+      await sleep(800);
+      await scrollAt(s, 1000, 700, 6);
+      await sleep(2600);
+      await scrollAt(s, 1000, 600, -12);
+      rec.cue('Fit a model to beam data on the GPU; validation data stay out of the fit');
+      await s.clickOn(s.button('+ Fit a new model'), 'Fit a new model');
+      await sleep(900);
+      await chooseOption(s, `document.querySelector('[data-field=fit-prior]')`, 'demo-6xfff');
+      await chooseOption(s, FIT_ROLE('TrueBeam 6 MV FFF profiles (Tanaka 2020)'), 'fit');
+      await chooseOption(s, FIT_ROLE('TrueBeam 6 MV FFF small fields (Akino 2020)'), 'validate');
+      await s.moveTo(...Object.values(await s.box(`document.querySelector('[data-action=fit-start]')`)).slice(0, 2));
+      await sleep(1600);
+      rec.cue('A finished fit: every stage with its measurements, cost and simulations');
+      await s.clickOn(tableRow(FIT_DRAFT), FIT_DRAFT);
+      await sleep(900);
+      await s.evaluate(`document.querySelector('.beammodel-stages')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); true`);
+      await sleep(3800);
+      rec.cue('Point-by-point checks against the fit and validation data, in multiples of the tolerance');
+      await s.evaluate(`document.querySelector('.beammodel-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); true`);
+      await sleep(4000);
+    },
+  },
+  {
+    // 計畫重算：PROTEAS P21（只有軸向）→ GPU Monte Carlo → 載入 → γ 對 TPS → DVH。不在總覽影片裡（extra）
+    id: 'dosecalc-plan',
+    async setup(s, ctx) {
+      await ensureUser(s, ctx, 'physicist');
+      await openCase(s, ctx, PROTEAS);
+      // DVH 對照開的是 DVH 格：版面要有 DVH 格才看得到
+      await setLayout(s, 'Dose review (axial + coronal + DVH)');
+      await onlyStructures(s, /^(PTV|BrainStem|OpticNerve|Eye_)/);
+      await s.evaluate(`(() => { const b = ${s.button('Plans')}; if (b?.getAttribute('aria-pressed') !== 'true') b.click(); return true; })()`);
+      await sleep(1500);
+      // 送出鈕放到側欄中間（貼底會被側欄的橫向捲軸蓋住一半）
+      await s.evaluate(`${DOSECALC}?.querySelector('[data-action=dosecalc-submit]')?.scrollIntoView({ block: 'center' }); true`);
+      await sleep(1200);
+      await s.moveTo(1200, 560, 300);
+    },
+    async run(s, rec) {
+      rec.cue('Recalculate the plan on the planning CT with the GPU Monte Carlo engine');
+      await s.moveTo(...Object.values(await s.box(`${DOSECALC}.querySelector('[data-field=dosecalc-engine]')`)).slice(0, 2));
+      await sleep(1200);
+      // 統計量明確選 Standard（介面一開始顯示 Quick、實際送的是 OpenTOPAS 的 2 千萬 —— 回報的問題）
+      await chooseOption(s, `document.querySelector('[data-field=dosecalc-histories]')`, 'Standard (1 billion histories)');
+      await sleep(600);
+      // 這個病例的 TPS 劑量網格（16.3 M 體素）超過上限 16 M、送出會被拒：改用 CT 範圍網格
+      await chooseOption(s, `document.querySelector('[data-field=dosecalc-grid]')`, 'ct');
+      await sleep(600);
+      await s.clickOn(`document.querySelector('[data-action=dosecalc-submit]')`, 'Recalculate dose');
+      await s.waitFor(`!!document.querySelector('.plan-dosecalc-jobs progress, .dosecalc-problem')`, '送出', 30000);
+      const problem = await s.evaluate(`document.querySelector('.dosecalc-problem')?.innerText ?? ''`);
+      if (problem) throw new Error(`送出被拒：${problem}`);
+      rec.mark('fast', 'begin');
+      rec.cue('One billion histories in about a minute on one GPU');
+      await s.waitFor(`!!document.querySelector('[data-action=dosecalc-load]')`, '計算完成', 900000);
+      rec.mark('fast', 'end');
+      await sleep(600);
+      await s.evaluate(`${DOSECALC}?.scrollIntoView({ block: 'end' }); true`);
+      rec.cue('The result names its beam model (a demo model, not a real machine) and its uncertainty');
+      await s.moveTo(...Object.values(await s.box(`${DOSECALC}.querySelector('.dosecalc-notes')`)).slice(0, 2));
+      await sleep(3600);
+      rec.cue('Load it as a temporary dose, visible only to you');
+      await s.clickOn(`document.querySelector('[data-action=dosecalc-load]')`, 'Load result');
+      await s.waitFor(`!!document.querySelector('[data-action=dosecalc-tps-gamma]')`, '載入完成', 120000);
+      await sleep(2000);
+      rec.cue('Gamma against the TPS dose: 3%/2 mm, global, 10% threshold');
+      await s.clickOn(`document.querySelector('[data-action=dosecalc-tps-gamma]')`, 'Gamma vs TPS');
+      await s.waitFor(`!!document.querySelector('.dosecalc-gamma')`, 'γ 結果', 300000);
+      await sleep(600);
+      await s.moveTo(...Object.values(await s.box(`document.querySelector('.dosecalc-gamma')`)).slice(0, 2));
+      await sleep(3200);
+      rec.cue('Dose-volume histograms of the TPS dose and the recalculation together');
+      await s.clickOn(`document.querySelector('[data-action=dosecalc-tps-dvh]')`, 'DVH comparison');
+      await sleep(4500);
+    },
+  },
+  // ── Agent（副駕駛）：本機模型圈 OAR、GTV、推得的結構，接著處方、最佳化、載入劑量 ──────────────────────────
+  // 要先：stack.sh plugin（nnU-Net）、stack.sh nninteractive、本機模型服務（OpenAI 相容）＋ stack.sh agent。
+  // 整段約 30–60 分鐘（模型呼叫＋VMAT 最佳化），成片快轉。
+  {
+    id: 'agent',
+    async setup(s, ctx) {
+      await ensureAccount(ctx, AGENT_USER, 'contourer', 'Demo Dosimetrist');
+      await ensureUser(s, ctx, AGENT_USER);
+      await openPhase(s, ctx);
+      await hideOtherSets(s);
+      await setLayout(s, '1+3');
+      await goToSlice(s, 'Axial', AGENT_LOOK[0][0]);
+      await s.moveTo(1500, 700, 300);
+    },
+    async run(s, rec, ctx) {
+      // 字幕裡的模型名稱：環境變數沒給就用伺服器上那個連線的名稱
+      const token = await ctx.login(AGENT_USER);
+      const config = await (await fetch(`${ctx.BE}/api/v1/agent/config`, { headers: { cookie: `rtgaia_session=${token}` } })).json();
+      const model = AGENT_MODEL ?? config.profiles?.find((p) => p.id === AGENT_PROFILE)?.name ?? 'a local model';
+      rec.cue('Agents: a lung CT with only the reference tumour contours, no organs yet');
+      await s.moveTo(...Object.values(await s.box(cell('Axial'))).slice(0, 2));
+      await sleep(3200);
+      rec.cue(`Copilot runs a local vision-language model (${model}); it gets a short patient summary`);
+      await s.clickOn(`[...document.querySelectorAll('.agent-toggle button')][0]`, 'Agent');
+      await s.waitFor(`!!document.querySelector('.agent-panel .agent-start')`, 'Agent 面板', 20000);
+      await s.evaluate(`(() => { const d = document.querySelector('.agent-new-run'); if (d) d.open = true; return true; })()`);
+      await s.waitFor(`!!document.querySelector('.agent-start select')`, '開始表單', 20000);
+      await chooseOption(s, `document.querySelector('.agent-start select')`, AGENT_PROFILE);
+      const summaryRadio = `[...document.querySelectorAll('.agent-start label')].find((l) => l.textContent.includes('Contour ROIs from a patient summary'))?.querySelector('input')`;
+      if (await s.evaluate(`!!(${summaryRadio})`)) await s.clickOn(summaryRadio, 'Contour ROIs from a patient summary');
+      const box = `document.querySelector('.agent-start textarea')`;
+      await s.clickOn(box, '概述');
+      await s.type(AGENT_SUMMARY, { delay: 4 });
+      await sleep(1500);
+      rec.cue('No dose in the summary: with "Then plan" the agent also prescribes, optimizes and loads the dose');
+      await s.clickOn(`document.querySelector('[data-action="agent-plan"]')`, 'Then plan');
+      await sleep(1800);
+      await s.clickOn(`[...document.querySelector('.agent-start').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start')`, 'Start');
+      agentStarted = Date.now();
+      rec.mark('fast', 'begin', { speed: 8 });
+      await s.waitFor(`!!${s.button('Start contouring')}`, '清單等人確認', 900000);
+      rec.mark('fast', 'end');
+      await sleep(800);
+      rec.cue('It lists the ROIs: organs at risk by the auto-contouring model, the GTV with nnInteractive, the rest derived');
+      await s.moveTo(...Object.values(await s.box(`document.querySelector('.agent-approve') ?? document.querySelector('.agent-panel')`)).slice(0, 2));
+      await sleep(4500);
+      await s.clickOn(s.button('Start contouring'), 'Start contouring');
+      await sleep(1200);
+    },
+  },
+  {
+    id: 'agent-run',
+    async run(s, rec) {
+      rec.cue('Every nnInteractive prompt is aimed and checked in three planes first; every edit is marked and undoable');
+      await sleep(5500);
+      rec.mark('fast', 'begin', { speed: 40 });
+      await s.waitFor(`!!document.querySelector('.agent-planning') || !document.querySelector('.agent-controls')`, '開始做計畫', 7200000);
+      rec.mark('fast', 'end');
+      if (await s.evaluate(`!!document.querySelector('.agent-planning')`)) {
+        rec.cue('Then the prescription, the thorax goal template and a VMAT optimization on a demo beam model');
+        await s.evaluate(`document.querySelector('.agent-planning')?.scrollIntoView({ block: 'center' }); true`);
+        await s.moveTo(...Object.values(await s.box(`document.querySelector('.agent-planning')`)).slice(0, 2));
+        await sleep(4500);
+        rec.mark('fast', 'begin', { speed: 80 });
+        await s.waitFor(`!document.querySelector('.agent-controls')`, '執行結束', 7200000);
+        rec.mark('fast', 'end');
+      }
+      await sleep(1500);
+    },
+  },
+  {
+    id: 'agent-result',
+    async run(s, rec, ctx) {
+      const token = await ctx.login(AGENT_USER);
+      const get = async (path) => (await fetch(`${ctx.BE}/api/v1${path}`, { headers: { cookie: `rtgaia_session=${token}` } })).json();
+      const cur = await get('/sessions/current');
+      const run = (await get(`/agent/runs?case_id=${encodeURIComponent(cur.caseId)}&limit=1`)).items[0];
+      const minutes = Math.max(1, Math.round((Date.now() - agentStarted) / 60000));
+      const drawn = (run?.plan ?? []).filter((r) => r.volume_cc != null).length;
+      const pv = run?.stats?.planning;
+      if (pv?.prescription) {
+        rec.cue(`Prescription ${pv.prescription}, waiting for the physician; plan with the goals it missed listed in the hand-over`.slice(0, 150));
+        await s.evaluate(`document.querySelector('.agent-planning')?.scrollIntoView({ block: 'center' }); true`);
+        await s.moveTo(...Object.values(await s.box(`document.querySelector('.agent-planning') ?? document.querySelector('.agent-panel')`)).slice(0, 2));
+        await sleep(5000);
+      }
+      rec.cue(`${drawn} structures in about ${minutes} minutes; the review table shows volumes, overlaps and the agent's notes`);
+      await s.evaluate(`document.querySelector('.agent-review')?.scrollIntoView({ block: 'start' }); true`);
+      await s.moveTo(...Object.values(await s.box(`document.querySelector('.agent-review') ?? document.querySelector('.agent-panel')`)).slice(0, 2));
+      await sleep(5000);
+      const accept = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Accept all OARs that passed the checks') && b.getBoundingClientRect().width > 0)`;
+      if (await s.evaluate(`!!(${accept}) && !(${accept}).disabled`)) {
+        rec.cue('Accept the organs that passed the checks in one go; targets wait for the physician');
+        await s.clickOn(accept, 'Accept all OARs that passed the checks');
+        await sleep(2500);
+      }
+      for (const [slice, text] of AGENT_LOOK) {
+        await goToSlice(s, 'Axial', slice);
+        rec.cue(text);
+        await s.moveTo(...Object.values(await s.box(cell('Axial'))).slice(0, 2));
+        await sleep(4200);
+      }
+    },
+  },
 ];
 
 /** 成片的順序（各幕在上面依寫的時間排，這裡排成看的順序）。 */
-const ORDER = ['library', 'viewer', 'contour', 'dose', 'fusion', '4d', 'plan', '3d', 'plugin', 'review', 'phone'];
+const ORDER = ['library', 'viewer', 'contour', 'dose', 'fusion', '4d', 'plan', '3d', 'plugin', 'review', 'phone', 'dosecalc-admin', 'dosecalc-plan', 'agent', 'agent-run', 'agent-result'];
 SCENES.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+/** 預設錄、渲染的幕（總覽影片）；`extra` 的幕（劑量計算的管理頁）要用 `--scenes` 指名。 */
+export const DEFAULT_SCENES = SCENES.filter((x) => !x.extra).map((x) => x.id);
 
 /** 探路與 dry run 用（量位置、試選擇器）；錄影本身只用 SCENES。 */
 export const helpers = { rowWith, cell, SEARCH, freshLibrary, openCase, waitViewer, holding, chooseOption, chooseLayout, setLayout, showDose, sliceOf, goToSlice, readIjk, locateVoxel, typeInto, setRange, setCellContent, shiftClick, onlyStructures, PET_ROW, PANCREAS, CANAL, LUNG4D, PROTEAS, BEV_CELL, signInAs, ensureUser };

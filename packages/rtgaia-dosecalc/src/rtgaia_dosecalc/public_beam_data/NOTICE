@@ -1,0 +1,22 @@
+Public beam data shipped with RT-Gaia
+
+The datasets in this directory (photon), in electron/ and in edw/ (enhanced dynamic wedge factors)
+reproduce tables from the open-access articles below, which are distributed under Creative Commons Attribution licences (CC BY 3.0 or CC
+BY 4.0, as stated in each dataset's `source.licence`). The values were taken cell by cell from the
+articles' JATS XML (Europe PMC); scripts/build-public-beam-data.py selects columns and converts
+units, and each measurement's `reference` names the table, row and column it comes from. Changes
+from the originals: unit conversions, the means and sample standard deviations of Beyer 2013 Table
+4, and the conversion of Akino 2020 confidence intervals to standard uncertainties, all stated in
+the `reference` fields. None of these data represent a particular machine; models fitted to them are
+for demonstration only.
+
+- Akino Y, Mizuno H, Isono M, Tanaka Y, Masai N, Yamamoto T. Small-field dosimetry of TrueBeam flattened and flattening filter-free beams: A multi-institutional analysis. J Appl Clin Med Phys. 2020;21(1):78-87. https://doi.org/10.1002/acm2.12791 (CC BY 4.0)
+- Al-Aseebee MK, Mraity H, Esposito M. Assessment of 6MV flattening filter free (FFF) beam commissioning parameters for Versa HD and TrueBeam: A comparison study. J Appl Clin Med Phys. 2026;27(8):e70723. https://doi.org/10.1002/acm2.70723 (CC BY 4.0)
+- Beyer GP. Commissioning measurements for photon beam data on three TrueBeam linear accelerators, and comparison with Trilogy and Clinac 2100 linear accelerators. J Appl Clin Med Phys. 2013;14(1):273-288. https://doi.org/10.1120/jacmp.v14i1.4077 (CC BY 3.0)
+- Gao S, Netherton T, Chetvertkov MA, Li Y, Court LE, Simon WE, Shi J, Balter PA. Acceptance and verification of the Halcyon-Eclipse linear accelerator-treatment planning system without 3D water scanning system. J Appl Clin Med Phys. 2019;20(10):111-117. https://doi.org/10.1002/acm2.12719 (CC BY 4.0)
+- Han SC, Han MC, Kim J, Nam H, Kim JS, Park K. Feasibility study for dose calculation with a radiation treatment planning system using a fixed-size electron cone applicator for small electron fields. PLoS One. 2025;20(8):e0324722. https://doi.org/10.1371/journal.pone.0324722 (CC BY 4.0)
+- Isono M, Akino Y, Mizuno H, Tanaka Y, Masai N, Yamamoto T. Inter-unit variability of multi-leaf collimator parameters for IMRT and VMAT treatment planning: a multi-institutional survey. J Radiat Res. 2020;61(2):307-313. https://doi.org/10.1093/jrr/rrz082 (CC BY 4.0)
+- Lim TY, Dragojević I, Hoffman D, Flores-Martinez E, Kim GY. Characterization of the Halcyon multileaf collimator system. J Appl Clin Med Phys. 2019;20(4):106-114. https://doi.org/10.1002/acm2.12568 (CC BY 4.0)
+- Narayanasamy G, Saenz D, Cruz W, Ha CS, Papanikolaou N, Stathakis S. Commissioning an Elekta Versa HD linear accelerator. J Appl Clin Med Phys. 2016;17(1):179. https://doi.org/10.1120/jacmp.v17i1.5799 (CC BY 3.0)
+- Njeh CF. Enhanced dynamic wedge output factors for Varian 2300CD and the case for a reference database. J Appl Clin Med Phys. 2015;16(5):271-283. https://doi.org/10.1120/jacmp.v16i5.5498 (CC BY 3.0)
+- Tanaka Y, Akino Y, Mizuno H, Isono M, Masai N, Yamamoto T. Impact of detector selections on inter-institutional variability of flattening filter-free beam data for TrueBeam linear accelerators. J Appl Clin Med Phys. 2020;21(1):36-42. https://doi.org/10.1002/acm2.12766 (CC BY 4.0)

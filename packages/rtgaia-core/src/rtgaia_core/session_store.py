@@ -35,6 +35,8 @@ class SessionStore:
         self.current_id: str | None = None
         """最近建立的 session（驗證腳本與舊 client 的「current」）。每個人各有自己的 `current_for(user)`。"""
         self._current_by_user: dict[str, str] = {}
+        self._slots: dict[tuple[str, str], str] = {}
+        """(user, slot) → 背景 session（伺服器上的 agent 開的）：不換掉這個人自己開的那一個、也不當他的 current。"""
 
     # ── Case ─────────────────────────────────────────────────────
 
@@ -66,6 +68,16 @@ class SessionStore:
         `client_seq` 與 `content_hash` 都是上一輪的」。這個缺陷在行程內測試看
         不到（每個測試各有一個 app），只有真 socket 的 e2e 會踩到。
         """
+        if session.slot:
+            # 背景 session（伺服器端的 agent）：同一個 slot 的舊的換掉，其他一律不動
+            previous = self._slots.get((session.user, session.slot))
+            if previous is not None and previous != session.session_id:
+                self._drop_session(previous, keep_case=session.case)
+            self._sessions[session.session_id] = session
+            self._cases[session.case.case_id] = session.case
+            self._slots[(session.user, session.slot)] = session.session_id
+            self.expire_idle()
+            return session
         # 只汰除**同一個人**在同一個 study 的舊 session；別人的留著（4–8 人同時開同一病例）
         key = (session.user, session.dataset.study_id)
         previous = self._by_user_study.get(key)
@@ -91,8 +103,11 @@ class SessionStore:
         for u, v in list(self._current_by_user.items()):
             if v == session_id:
                 del self._current_by_user[u]
+        for k, v in list(self._slots.items()):
+            if v == session_id:
+                del self._slots[k]
         if self.current_id == session_id:
-            self.current_id = next(reversed(self._sessions), None) if self._sessions else None
+            self.current_id = next((sid for sid in reversed(self._sessions) if not self._sessions[sid].slot), None)
         # 這個人對這個病例的最後一條 session 走了 → 暫存結果銷毀（grace ＝ SESSION_IDLE_SECONDS，30 min）
         if not any(s.case is old.case and s.user == old.user for s in self._sessions.values()):
             old.case.drop_transient(old.user)
@@ -238,6 +253,11 @@ class SessionStore:
             if any(x.series_id == series_id for x in s.dataset.series):
                 return s
         raise KeyError(f"沒有序列 {series_id}")
+
+    def slot_session(self, user: str, slot: str) -> Session | None:
+        """這個人的背景 session（伺服器端 agent 的那一次執行）；沒有 → None。"""
+        sid = self._slots.get((user, slot))
+        return self._sessions.get(sid) if sid is not None else None
 
     def own_current(self, user: str) -> Session:
         """這個人最近的 session；沒有就 KeyError —— 不退回別人的（`current_for` 會退回全域 current）。"""

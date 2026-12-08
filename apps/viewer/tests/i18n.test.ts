@@ -66,18 +66,28 @@ describe('多語系', () => {
 });
 
 describe('預設語言', () => {
-  it('沒有 ?lang=、也沒選過語言 → 英文（介面預設英文）', async () => {
+  it('沒選過語言 → 跟瀏覽器：依序第一個 zh／en；都不是 → null（再退回英文）', async () => {
+    const { langFromBrowser } = await import('../src/core/i18n');
+    expect(langFromBrowser(['zh-TW', 'en-US'])).toBe('zh-TW');
+    expect(langFromBrowser(['zh-CN'])).toBe('zh-TW');
+    expect(langFromBrowser(['ja', 'en-GB', 'zh-TW'])).toBe('en');
+    expect(langFromBrowser(['ja', 'ko'])).toBeNull();
+    expect(langFromBrowser([])).toBeNull();
+  });
+
+  it('沒有 ?lang=、也沒選過語言、瀏覽器不是中英文（測試環境）→ 英文', async () => {
     vi.resetModules();
     const fresh = await import('../src/core/i18n');
     expect(fresh.DEFAULT_LANG).toBe('en');
     expect(fresh.getLang()).toBe('en');
   });
 
-  it('index.html 的開機字樣跟同一個預設（沒選過 → 英文；選了繁中才是中文）', () => {
+  it('index.html 的開機字樣跟同一個規則（?lang= ＞ 選過的 ＞ 瀏覽器語言 ＞ 英文）', () => {
     const html = readFileSync(join(__dirname, '../index.html'), 'utf8');
     expect(html).toContain('<html lang="en">');
     expect(html).toContain('Loading RT-Gaia…');
-    expect(html).toContain("saved !== 'zh-TW'");
+    expect(html).toContain("saved === 'en' || saved === 'zh-TW'");
+    expect(html).toContain('navigator.languages');
   });
 });
 

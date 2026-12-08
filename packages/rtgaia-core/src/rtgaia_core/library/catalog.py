@@ -2,11 +2,12 @@
 
 把 `LibraryIndex` 攤成資料頁要的四層：
 
-    Patient › Study › 影像 Series › RT 物件（RTSTRUCT ／ REG ／ RTPLAN ▸ RTDOSE ／ 孤兒 RTDOSE）
+    Patient › Study › 影像 Series › RT 物件（RTSTRUCT ／ REG ／ RTPLAN ▸ RTDOSE、RTRECORD ／ 孤兒 RTDOSE）
 
 規則：
 
 * **計畫容納劑量**：RTPLAN 列容納它的 RTDOSE；沒有計畫的劑量以 `plan_missing` 掛在影像下。
+* **計畫容納照射記錄**：RTRECORD 掛在它參照的 RTPLAN 底下（`records`）；計畫不在庫的記錄放在 study 的「未關聯」。
 * **REG 只掛 moving 側**（被變換的 FoR 的影像）；fixed 側只給 `registrations_targeting` 計數。
   形變對位的方向不可逆，雙掛會暗示反向也可用。
 * 目錄內部以 UID 連結，但**搜尋不以 UID 為入口**：`q` 比對 PatientID、描述、label、ROI 名稱；
@@ -28,10 +29,16 @@ from typing import Any, Literal
 
 from .index import LibraryIndex, SeriesEntry
 
-RtKind = Literal["rtstruct", "reg", "plan", "dose"]
+RtKind = Literal["rtstruct", "reg", "plan", "dose", "record"]
 Level = Literal["patients", "studies", "series"]
 
-_MODALITY_TO_KIND: dict[str, RtKind] = {"RTSTRUCT": "rtstruct", "REG": "reg", "RTPLAN": "plan", "RTDOSE": "dose"}
+_MODALITY_TO_KIND: dict[str, RtKind] = {
+    "RTSTRUCT": "rtstruct",
+    "REG": "reg",
+    "RTPLAN": "plan",
+    "RTDOSE": "dose",
+    "RTRECORD": "record",
+}
 _HAS_KEYS = {"rs": "rtstruct", "rtstruct": "rtstruct", "dose": "dose", "reg": "reg", "plan": "plan"}
 
 
@@ -65,6 +72,7 @@ class Catalog:
         self.show_names = show_names
         self.attached: dict[str, _Attached] = {}
         self.doses_of_plan: dict[str, list[str]] = {}
+        self.records_of_plan: dict[str, list[str]] = {}
         self.plans_of_rs: dict[str, list[str]] = {}
         self.unlinked_by_study: dict[str, list[str]] = {}
         self._resolve()
@@ -102,6 +110,13 @@ class Catalog:
                 continue
             attach(s.links.get("image_series_uid"), "dose", s.series_instance_uid, study_uid=s.study_instance_uid)
 
+        for s in idx.by_modality("RTRECORD"):
+            plan_uid = s.links.get("plan_uid")
+            if plan_uid and plan_uid in idx.series:
+                self.records_of_plan.setdefault(str(plan_uid), []).append(s.series_instance_uid)
+            else:
+                self.unlinked_by_study.setdefault(s.study_instance_uid, []).append(s.series_instance_uid)
+
         for s in idx.by_modality("REG"):
             fixed_for, moving_fors = self.reg_frames(s)
             moving_images = [i for f in moving_fors for i in self._images_in_frame(f)]
@@ -119,6 +134,8 @@ class Catalog:
                 setattr(a, name, self._sorted(getattr(a, name)))
         for k, v in self.doses_of_plan.items():
             self.doses_of_plan[k] = self._sorted(v)
+        for k, v in self.records_of_plan.items():
+            self.records_of_plan[k] = self._sorted(v)
         for k, v in self.unlinked_by_study.items():
             self.unlinked_by_study[k] = self._sorted(v)
 
@@ -218,6 +235,7 @@ class Catalog:
         out = [image_uid, *a.rtstruct, *a.plan, *a.dose, *a.reg]
         for p in a.plan:
             out.extend(self.doses_of_plan.get(p, []))
+            out.extend(self.records_of_plan.get(p, []))
         return out
 
     def _study_uids(self, study_uid: str) -> list[str]:
@@ -374,6 +392,7 @@ class Catalog:
         for u in a.plan:
             row = self.rt_row(self.index.series[u], match)
             row["doses"] = [self.rt_row(self.index.series[d], match) for d in self.doses_of_plan.get(u, [])]
+            row["records"] = [self.rt_row(self.index.series[r], match) for r in self.records_of_plan.get(u, [])]
             rows.append(row)
         for u in a.dose:
             row = self.rt_row(self.index.series[u], match)
@@ -403,6 +422,8 @@ class Catalog:
             row["plan_missing"] = not row["derived"] and not (
                 s.links.get("plan_uid") and s.links["plan_uid"] in self.index.series
             )
+        if s.modality == "RTRECORD":
+            row["plan_missing"] = not (s.links.get("plan_uid") and s.links["plan_uid"] in self.index.series)
         if s.modality == "REG":
             fixed, moving = self.reg_frames(s)
             row["fixed_frame_of_reference_uid"] = fixed
@@ -443,6 +464,7 @@ class Catalog:
                     "reg": a.reg,
                     "registrations_targeting": a.reg_targeting,
                     "doses_of_plan": {p: self.doses_of_plan.get(p, []) for p in a.plan},
+                    "records_of_plan": {p: self.records_of_plan.get(p, []) for p in a.plan},
                 },
                 "labels": {
                     u: _series_label(self.index.series[u]) for u in self._related(series_uid) if u in self.index.series
@@ -458,6 +480,7 @@ class Catalog:
             out += a.rtstruct + a.plan + a.dose + a.reg + a.reg_targeting
             for p in a.plan:
                 out += self.doses_of_plan.get(p, [])
+                out += self.records_of_plan.get(p, [])
         s = self.index.series[series_uid]
         for key in ("image_series_uid", "plan_uid", "structure_set_uid"):
             v = s.links.get(key)
@@ -465,6 +488,7 @@ class Catalog:
                 out.append(str(v))
         out += self.plans_of_rs.get(series_uid, [])
         out += self.doses_of_plan.get(series_uid, [])
+        out += self.records_of_plan.get(series_uid, [])
         return list(dict.fromkeys(out))
 
     # ── 搜尋 → 路徑（讓樹自動展開）──────────────────────────────────────────
@@ -480,6 +504,8 @@ class Catalog:
             image_uid = self._image_of(s)
             plan_uid = None
             if s.modality == "RTDOSE" and s.links.get("plan_uid") in self.doses_of_plan:
+                plan_uid = str(s.links["plan_uid"])
+            if s.modality == "RTRECORD" and s.links.get("plan_uid") in self.records_of_plan:
                 plan_uid = str(s.links["plan_uid"])
             hits.append(
                 {
@@ -515,6 +541,8 @@ class Catalog:
                 return image_uid
             for p in a.plan:
                 if s.series_instance_uid in self.doses_of_plan.get(p, []):
+                    return image_uid
+                if s.series_instance_uid in self.records_of_plan.get(p, []):
                     return image_uid
         return None
 

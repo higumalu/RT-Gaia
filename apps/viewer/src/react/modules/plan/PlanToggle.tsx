@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ViewerPanelProps } from '../../panels/types';
+import { BrachyDwellOverlay } from './BrachyDwellOverlay';
 import { PLAN_MODE } from './mode';
 import { arcTicks, clampCp, defaultBevBeam, drawableIsocenters, fetchBeamControlPoints, ISO_COLOR, isoLabel, isoOnPlane, PLAN_MODULE_ID, showArc2dOf, showIsoOf, type BeamControlPoints, type PlanModuleState } from './model';
 import { usePlans } from './usePlans';
@@ -192,6 +193,7 @@ export function PlanToggle({ api }: ViewerPanelProps): React.JSX.Element | null 
   if (plans.length === 0) return null;
   return (
     <span className="mode-toggle plan-toggle">
+      <BrachyDwellOverlay api={api} plans={plans} />
       <button
         type="button"
         aria-pressed={on}

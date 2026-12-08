@@ -16,7 +16,7 @@ export interface OpFormProps {
   readonly op: OpDescriptor;
   readonly params: Record<string, unknown>;
   readonly onChange: (params: Record<string, unknown>) => void;
-  /** structure-picker 用：同 FoR 的其他結構。 */
+  /** structure-picker／structure-list 用：同 FoR 的其他結構。 */
   readonly otherStructures: readonly StructureMeta[];
   /** slice-range 用：目前切片索引（沒有就 null）。 */
   readonly currentSlice: () => number | null;
@@ -66,6 +66,21 @@ export function OpForm({ op, params, onChange, otherStructures, currentSlice, pr
             ))}
           </select>
         );
+      case 'structure-list': {
+        const picked = Array.isArray(v) ? (v as string[]) : [];
+        const toggle = (id: string, on: boolean): void => set(f.name, on ? [...picked, id] : picked.filter((x) => x !== id));
+        return (
+          <span className="roi-structure-list">
+            {otherStructures.length === 0 && <span className="muted hint">{t('沒有其他結構')}</span>}
+            {otherStructures.map((s) => (
+              <label key={s.structureId} className="roi-inline">
+                <input type="checkbox" checked={picked.includes(s.structureId)} onChange={(e) => toggle(s.structureId, e.target.checked)} />
+                {s.name ?? s.structureId}
+              </label>
+            ))}
+          </span>
+        );
+      }
       case 'slice-range': {
         const r = Array.isArray(v) ? (v as number[]) : [0, 0];
         return (
@@ -119,15 +134,19 @@ export function OpForm({ op, params, onChange, otherStructures, currentSlice, pr
   };
   return (
     <div className="roi-op-form">
-      {fieldsOf(op).map((f) => (
-        <label key={f.name} className="roi-field" title={f.name}>
-          <span className="roi-field-title">
-            {f.title}
-            {f.required && <span className="warn"> *</span>}
-          </span>
-          {field(f)}
-        </label>
-      ))}
+      {fieldsOf(op).map((f) => {
+        // 多選清單裡每一項自己是 label，外層不能再是 label
+        const Row = f.widget === 'structure-list' ? 'div' : 'label';
+        return (
+          <Row key={f.name} className="roi-field" title={f.name}>
+            <span className="roi-field-title">
+              {f.title}
+              {(f.required || f.minItems !== undefined) && <span className="warn"> *</span>}
+            </span>
+            {field(f)}
+          </Row>
+        );
+      })}
     </div>
   );
 }

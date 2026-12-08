@@ -16,7 +16,7 @@ from .errors import require
 
 Role = Literal["primary", "secondary"]
 TransformKind = Literal["identity", "rigid", "resampled"]
-RegistrationSource = Literal["REG", "none", "manual", "phantom", "shared_frame"]
+RegistrationSource = Literal["REG", "none", "manual", "auto", "phantom", "shared_frame"]
 """`shared_frame`：與 primary 同一個 FoR，本來就在同一個空間，無需對位。"""
 
 IDENTITY_16: tuple[float, ...] = tuple(np.eye(4, dtype=np.float64).flatten(order="F").tolist())

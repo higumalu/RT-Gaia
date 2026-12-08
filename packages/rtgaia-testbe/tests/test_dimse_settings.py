@@ -317,3 +317,42 @@ def test_settings_and_roles_persist_in_db(synth: SynthCase, tmp_path: Path, monk
         assert n["max_pdu"] == 32768 and n["transfer_syntaxes"] == ["1.2.840.10008.1.2"]
         audit = s2._get("/api/v1/audit")
         assert "PUT /api/v1/settings/dimse" in {e["action"] for e in audit}
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_standalone_receiver_follows_the_receiver_switch(enabled: bool, capsys) -> None:  # type: ignore[no-untyped-def]
+    """`rtgaia-scp` 啟動時看設定：服務設定頁把接收端關了（DB 覆寫）就不開 port，等 `settings.changed` 打開。"""
+    import asyncio
+    from types import SimpleNamespace
+
+    from rtgaia_server import scp_main
+
+    started: list[object] = []
+
+    class Stub(SimpleNamespace):
+        async def job_queue_async(self) -> None:
+            return None
+
+        async def bus_async(self) -> None:
+            return None
+
+        async def dimse_settings_async(self, refresh: bool = False) -> object:
+            return SimpleNamespace(scp_enabled=enabled)
+
+        def start_scp(self, settings: object) -> object:
+            started.append(settings)
+            return SimpleNamespace(ae_title="RTGAIA", host="0.0.0.0", port=11112, staging_root="/x")
+
+        def stop_scp(self) -> None:
+            pass
+
+    async def go() -> None:
+        task = asyncio.create_task(scp_main._run(Stub(bus=None, catalog_store=None), None, None))  # type: ignore[arg-type]
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert len(started) == (1 if enabled else 0)
+    assert ("listening" if enabled else "turned off") in capsys.readouterr().out

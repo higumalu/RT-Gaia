@@ -3,7 +3,7 @@
  * 三個對話框都走共用 `Dialog`（焦點鎖、Esc、aria-modal、回焦點）；品牌選單有方向鍵；側欄把手可聚焦；結構列可用鍵盤選。
  */
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -47,5 +47,25 @@ describe('鍵盤', () => {
   it('結構列：Enter／Space 設為編輯對象', () => {
     const src = read('../src/react/components/StructureList.tsx');
     expect(src).toMatch(/onKeyDown=\{\(e\) => \{[\s\S]{0,200}e\.key === 'Enter'/);
+  });
+});
+
+describe('不用瀏覽器原生的 confirm／prompt', () => {
+  // 原生對話框跟其他對話框長得不一樣、會卡住整個頁面與自動化腳本；一律走 `confirmDialog`／`promptDialog`（共用 Dialog）。
+  // 關頁（beforeunload）只能用瀏覽器自己的提示，不在此限。
+  const files = (dir: string): string[] =>
+    readdirSync(fileURLToPath(new URL(dir, import.meta.url)), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => `${dir}/${f}`);
+  it('src 裡沒有 confirm(／prompt(／alert(', () => {
+    const offenders = [...files('../src/react'), ...files('../src/core')].filter((p) =>
+      /(^|[^.\w])(window\.)?(confirm|prompt|alert)\(/m.test(read(p).replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '')),
+    );
+    expect(offenders).toEqual([]);
+  });
+  it('confirmDialog／promptDialog 走共用 Dialog，確認框的初始焦點是取消', () => {
+    const src = read('../src/react/components/confirmDialog.tsx');
+    expect(src).toContain('<Dialog ');
+    expect(src).toMatch(/data-autofocus onClick=\{\(\) => finish\(false\)\}/);
   });
 });

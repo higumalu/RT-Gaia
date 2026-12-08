@@ -27,6 +27,7 @@
  */
 
 import type { EditableBox } from '../scene/ViewerHost';
+import type { ToolContext } from '../tools/registry';
 import type { FrameStats } from '../scene/CpuViewportRenderer';
 import type { ProbeReadout } from '../scene/probe';
 import type { BrushSpec } from '../edit/brush';
@@ -36,6 +37,7 @@ import type { CellContent, LayoutSpec } from './layouts';
 import type { LayoutNode, NodePath, SplitDirection } from './layoutTree';
 import type { ViewportOverlayRegistry } from '../overlay/overlayRegistry';
 import type { Quality } from '../raster/types';
+import type { AgentMark, DensityOverride, DensityOverrideInput } from '../transport/client';
 import type { SceneNotice } from '../scene/SceneManager';
 import type { TemporalState } from '../scene/ViewerHost';
 import type { FrameGroup, Mat16, Tier, Vec3, ViewReference } from '../geometry';
@@ -73,6 +75,10 @@ export interface StructureMeta {
   readonly structureSetOwner?: string | null;
   /** RTROIInterpretedType（`EXTERNAL` ＝ BODY 這類）。 */
   readonly interpretedType?: string | null;
+  /** 密度覆寫（TPS 的 ROI 物理性質或使用者設的）。 */
+  readonly densityOverride?: DensityOverride | null;
+  /** agent 畫的（結構清單的「AI」標記）；人畫的或匯入的 null。SDK 0.1.3 起。 */
+  readonly agent?: AgentMark | null;
 }
 
 /** 誰開著這個病例（`presence` 推送）。 */
@@ -279,7 +285,7 @@ export interface ViewerCommands {
    */
   readonly currentTransformToPrimary: (frameOfReferenceUid: string) => Mat16;
   /** 把目前的覆寫提交給後端（`POST /transforms` ＋ `apply_to_frame_group`）；成功後後端推新的 FrameGroup。 */
-  readonly submitFrameGroupTransform: (frameOfReferenceUid: string) => Promise<void>;
+  readonly submitFrameGroupTransform: (frameOfReferenceUid: string, opts?: { readonly source?: 'auto' | 'manual' }) => Promise<void>;
   /** 模組工具的參數（不具型別的袋子）；合併寫入。 */
   readonly setToolParams: (patch: Record<string, unknown>) => void;
   /** 某影像序列的體積中心（自身 FoR 世界座標）；未載入時 null。 */
@@ -389,7 +395,7 @@ export interface ViewerCommands {
   // ── ROI 編輯 ─────────────────────────────────────────────────────
   /** 新建空結構；回 id 與 TG-263 建議。 */
   readonly createStructure: (args: { name: string; colorRgb: [number, number, number]; frameOfReferenceUid?: string; structureSetId?: string | null }) => Promise<{ structureId: string; tg263Suggestion: Record<string, unknown> | null }>;
-  readonly updateStructureMeta: (structureId: string, patch: { name?: string; colorRgb?: [number, number, number]; tg263Code?: string | null }) => Promise<void>;
+  readonly updateStructureMeta: (structureId: string, patch: { name?: string; colorRgb?: [number, number, number]; tg263Code?: string | null; densityOverride?: DensityOverrideInput | null }) => Promise<void>;
   readonly deleteStructure: (structureId: string) => Promise<void>;
   readonly duplicateStructure: (structureId: string) => Promise<{ structureId: string }>;
   /**
@@ -418,6 +424,20 @@ export interface ViewerCommands {
   readonly probeVoxel: () => { ijk: [number, number, number]; seriesId: string } | null;
   /** 每個 2D viewport 目前的切面（「參考線」：畫其他格的切面在本格的交線）。讀取用，可在 painter 裡呼叫。 */
   readonly viewportCameras: () => readonly { viewportId: string; orientation: OrthoOrientation; camera: ViewReference }[];
+  /**
+   * 一格畫面的截圖（backing store 像素；影像＋輪廓，`overlays` 再加面板 painter 那一層）。agent 看的圖、報告的縮圖用。
+   * 沒有這一格或是 3D 格 → null。SDK 0.1.3 起。
+   */
+  readonly captureViewport: (viewportId: string, opts?: { readonly overlays?: boolean }) => HTMLCanvasElement | null;
+  /**
+   * 某一格的工具情境（座標轉換、`applyPatch`／`endStroke`、讀 mask）—— 讓指令不經滑鼠做工具做的事
+   * （agent 給座標叫 nnInteractive）。沒有這一格 → null。SDK 0.1.3 起。
+   */
+  readonly toolContext: (viewportId: string) => ToolContext | null;
+  /** 某一格現在是第幾張（0 起算，畫面上顯示 `index + 1`）、共幾張；3D 格或還沒掛上 → null。SDK 0.1.3 起。 */
+  readonly sliceNav: (viewportId: string) => { readonly index: number; readonly count: number } | null;
+  /** 某一格跳到第 `index` 張（0 起算，夾在範圍內；跟捲軸一樣補高品質重畫）。SDK 0.1.3 起。 */
+  readonly goToSlice: (viewportId: string, index: number) => void;
   /**
    * 某一格額外隱藏的 layer（整組覆寫）。只能**多藏**不能「只在這格顯示全域隱藏的 layer」——
    * 全域隱藏的 layer 沒有常駐資料，要顯示先 `setVisible(true)`。

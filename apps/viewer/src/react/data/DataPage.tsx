@@ -966,7 +966,11 @@ function TreeRow(props: {
         >
           <td style={indent} className="name">
             {arrow}
-            <input type="checkbox" checked={selected} onChange={() => props.onToggle(s)} />
+            {s.kind === 'record' ? (
+              <input type="checkbox" checked={false} disabled title={t('照射記錄跟著它的計畫一起載入')} />
+            ) : (
+              <input type="checkbox" checked={selected} onChange={() => props.onToggle(s)} />
+            )}
             <span className="modality">{s.modality}</span>
             <button type="button" className="linkish" onClick={() => props.onDetail(s.series_instance_uid)}>
               {rtLabel(s)}
@@ -994,6 +998,11 @@ function rtLabel(s: RtRow): string {
   if (s.kind === 'rtstruct') return text(s.refs['structure_set_label']) || s.series_description || 'RTSTRUCT';
   if (s.kind === 'plan') return text(s.refs['plan_label']) || s.series_description || 'RTPLAN';
   if (s.kind === 'reg') return s.direction ? `→ ${s.direction.to_label}` : s.series_description || 'REG';
+  if (s.kind === 'record') {
+    const date = text(s.refs['treatment_date']);
+    const fx = Array.isArray(s.refs['fractions']) ? (s.refs['fractions'] as unknown[]).map(text).filter((x) => x) : [];
+    return [date ? formatDicomDate(date) : s.series_description || 'RTRECORD', fx.length ? t('第 {fx} 次', { fx: fx.join(', ') }) : ''].filter((x) => x).join(' · ');
+  }
   return s.series_description || s.modality;
 }
 
@@ -1007,6 +1016,11 @@ function RtBadges(props: { s: RtRow }): React.JSX.Element {
         </span>
       )}
       {s.kind === 'plan' && <span className="badge dose">DOSE {s.doses?.length ?? 0}</span>}
+      {s.kind === 'plan' && (s.records?.length ?? 0) > 0 && <span className="badge clinical" title={t('參照這份計畫的照射記錄')}>REC {s.records!.length}</span>}
+      {s.kind === 'record' && s.plan_missing && <span className="badge warn">{t('計畫未匯入')}</span>}
+      {s.kind === 'record' && Array.isArray(s.refs['termination']) && (s.refs['termination'] as unknown[]).some((x) => x !== 'NORMAL') && (
+        <span className="badge warn" title={t('照射結束狀態：{p0}', { p0: joinList((s.refs['termination'] as unknown[]).map(String)) })}>{t('中斷')}</span>
+      )}
       {s.kind === 'dose' && s.plan_missing && <span className="badge warn">{t('計畫未匯入')}</span>}
       {s.kind === 'dose' && s.derived && (
         <span className="badge derived" title={typeof s.refs['derivation_description'] === 'string' ? s.refs['derivation_description'] : undefined}>

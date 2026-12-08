@@ -17,6 +17,7 @@ import type { ViewerPanelProps } from '../../panels/types';
 import { menuItems, pluginCatalog, pluginMode } from '../catalog';
 import { t } from '../../../core/i18n';
 import { useMenuKeyboard } from '../../components/useMenuKeyboard';
+import { confirmDialog } from '../../components/confirmDialog';
 
 export function PluginsMenu({ api }: ViewerPanelProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -25,14 +26,16 @@ export function PluginsMenu({ api }: ViewerPanelProps): React.JSX.Element {
   const [busyNode, setBusyNode] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => pluginCatalog.subscribe(() => bump((n) => n + 1)), []);
+  // 送到節點等回傳是「使用」（跟送出同門檻：contourer 以上）；檢視者不列，免得點了才 403
+  const canCallNodes = api.state.user === null || api.state.user.role !== 'viewer';
   useEffect(() => {
-    if (!open || nodes !== null) return;
+    if (!open || nodes !== null || !canCallNodes) return;
     // L0：可送出的 DICOM 節點也是「plugin 功能」——送過去等它回傳
     api.http
       .getJson<DicomNodeLite[]>('/dimse/nodes')
       .then((rows) => setNodes(rows.filter((n) => n.roles?.send)))
       .catch(() => setNodes([]));
-  }, [open, nodes, api.http]);
+  }, [open, nodes, api.http, canCallNodes]);
   // 用共用的選單鍵盤；這個選單的 DICOM 節點、清除等
   // 也是可操作的按鈕（沒有 menuitem role），所以選取器沿用「選單裡所有可用的按鈕」
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -47,7 +50,7 @@ export function PluginsMenu({ api }: ViewerPanelProps): React.JSX.Element {
 
   const serviceCall = async (n: DicomNodeLite): Promise<void> => {
     if (!api.state.studyId) return;
-    if (!confirm(t('把目前病例的影像送到「{name}」（{ae_title}），並等它回傳 RT 物件？回傳會進資料庫，完成時通知。', { name: n.name, ae_title: n.ae_title }))) return;
+    if (!(await confirmDialog(t('把目前病例的影像送到「{name}」（{ae_title}），並等它回傳 RT 物件？回傳會進資料庫，完成時通知。', { name: n.name, ae_title: n.ae_title }), { okLabel: t('送出') }))) return;
     setBusyNode(n.node_id);
     try {
       await api.http.postJson(`/dimse/nodes/${encodeURIComponent(n.node_id)}/service-call`, { study_id: api.state.studyId });
@@ -102,7 +105,7 @@ export function PluginsMenu({ api }: ViewerPanelProps): React.JSX.Element {
               </li>
             );
           })}
-          {nodes !== null && nodes.length > 0 && (
+          {canCallNodes && nodes !== null && nodes.length > 0 && (
             <li className="plugins-sep plugins-heading">
               <span className="muted small">{t('DICOM 節點（送出、等回傳）')}</span>
             </li>

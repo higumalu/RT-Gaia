@@ -121,4 +121,31 @@ describe('BEV 視野（預設窗口不能太小）', () => {
     expect(bevViewHalfMm(b, 'fit', 99)).toBe(10); // 放大到底：30 ÷ 4 ＝ 7.5，但至少畫 10 mm
     expect([bevGridStepMm(140), bevGridStepMm(80), bevGridStepMm(30)]).toEqual([50, 20, 10]);
   });
+  it('質子 PBS：一對控制點的第二點沿用前一點的 spot map；視野照 spot 的最大範圍', async () => {
+    const { apertureExtentMm, spotsAt } = await import('../src/react/modules/plan/model');
+    const spots = { xy: [[-30, 0], [0, 25]] as const, weights: [1, 2] };
+    const cps = [
+      { ...cp(), energy_mev: 140, spots },
+      { ...cp(), energy_mev: 140, spots: null },
+      { ...cp(), energy_mev: 135, spots: { xy: [[5, 5]] as const, weights: [1] } },
+    ];
+    const b = { number: 1, name: 'G090', beam_type: 'STATIC', is_treatment: true, meterset: 300, meterset_unit: 'MU', sad_mm: 1900, gantry_direction: 'NONE', final_weight: 300, devices: [], control_points: cps } as unknown as BeamControlPoints;
+    expect(spotsAt(b, 1)).toEqual({ spots, energy: 140 });
+    expect(spotsAt(b, 2)!.energy).toBe(135);
+    expect(apertureExtentMm(b)).toBe(30);
+  });
+  it('電子：開口是 cutout 的輪廓（jaw 是施源器設定的大框），面積照多邊形算', async () => {
+    const { apertureExtentMm, cutoutOf, polygonAreaCm2 } = await import('../src/react/modules/plan/model');
+    const square = [[-20, -15], [20, -15], [20, 15], [-20, 15]] as const;
+    const b: BeamControlPoints = {
+      number: 1, name: 'E', beam_type: 'STATIC', is_treatment: true, meterset: 200, meterset_unit: 'MU', sad_mm: 1000,
+      gantry_direction: 'NONE', final_weight: 1, devices: [], control_points: [cp()],
+      applicator: { id: 'A10', type: 'ELECTRON_SQUARE', shape: 'rectangle', opening_mm: [100, 100] },
+      blocks: [{ type: 'APERTURE', material_id: 'CERROBEND', thickness_mm: 13, points: square }],
+    }; // fmt: skip
+    expect(cutoutOf(b)).toBe(square);
+    expect(apertureExtentMm(b)).toBe(20);
+    expect(polygonAreaCm2(square)).toBeCloseTo(12);
+    expect(cutoutOf({ blocks: [{ type: 'SHIELDING', material_id: '', thickness_mm: null, points: square }] })).toBeNull();
+  });
 });

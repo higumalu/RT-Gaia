@@ -2,8 +2,10 @@
 
 > 讓使用者對劑量矩陣做加減乘除：加減是兩個劑量之間，乘跟除是對一個固定值。
 
-* **A ＋ B、A − B**：兩個劑量之間。結果在 **A 的網格**上；B 不在同一個網格時經 FrameGroup（同 FoR 或**剛性**對位）
-  三線性重取樣，B 沒蓋到的點是 **NaN**（不是 0：沒資料就是沒資料，透明、不進統計）。
+* **A ＋ B、A − B**：兩個劑量之間，**要在同一個空間**
+  （路由擋 `DIFFERENT_SPACE`；不同空間先「套用 REG」產生新的劑量）。
+  結果在 **A 的網格**上；B 不在同一個網格時三線性重取樣，
+  B 沒蓋到的點是 **NaN**（不是 0：沒資料就是沒資料，透明、不進統計）。
 * **A × k、A ÷ k**：k 是正數（0、負數、非有限值擋掉 → ÷ 不會除以零）。
 * 結果一律 Gy；可以再當運算元（串接 —— 多個劑量的加總就是一步一步加）。
 
@@ -75,6 +77,11 @@ def leaf_of(series: Any) -> dict[str, Any]:
         "dose_type": str(p.get("dose_type") or "").upper(),
         "summation_type": str(p.get("summation_type") or "").upper(),
         "plan_sop_uids": [str(u) for u in p.get("referenced_plan_sop_uids") or []],
+        # 存回 RTDOSE 要沿用的參照（PS3.3 C.8.8.3）：計畫的 SOP Class、fraction group、來源劑量本身的空間轉換
+        **({"plan_sop_classes": dict(p["plan_sop_classes"])} if p.get("plan_sop_classes") else {}),
+        **({"fraction_group_number": int(p["fraction_group_number"])} if p.get("fraction_group_number") else {}),
+        **({"spatial_transform": str(p["spatial_transform"])} if p.get("spatial_transform") else {}),
+        **({"registration_refs": [list(x) for x in p["registration_refs"]]} if p.get("registration_refs") else {}),
     }
 
 
@@ -117,6 +124,8 @@ def chain_text(node: dict[str, Any]) -> str:
     if node["op"] == "beam_sum":
         beams = ",".join(str(b) for b in node.get("beams") or [])
         return f"Σ beams {beams} ({node.get('plan_label') or '?'})"
+    if node["op"] == "gamma":
+        return f"γ {part(node['b'])} vs {part(node['a'])} ({node.get('criteria_label') or ''})"
     sym = OP_SYMBOL[node["op"]]
     if node["op"] in ("mul", "div"):
         return f"{part(node['a'])} {sym} {fmt_k(float(node['k']))}"
@@ -150,6 +159,83 @@ def summation_type_for_save(node: dict[str, Any]) -> str | None:
     return None
 
 
+SAVABLE_SUMMATION = ("PLAN", "MULTI_PLAN", "FRACTION", "FRACTION_SESSION")
+"""運算結果存成 RTDOSE 時寫得出必要參照的類型（PS3.3 C.8.8.3：FRACTION 類還要 Referenced Fraction Group）。"""
+NO_PLAN_PROBLEM = "來源劑量都沒有參照計畫：DoseSummationType（PLAN／MULTI_PLAN）無法決定，不能存成 RTDOSE"
+
+
+def fraction_group_for_save(node: dict[str, Any]) -> int | None:
+    """FRACTION 類：第一個來源參照的 fraction group 號。"""
+    v = leaves(node)[0].get("fraction_group_number")
+    return int(v) if v else None
+
+
+def save_problem(node: dict[str, Any]) -> str | None:
+    """存成 RTDOSE 會缺 PS3.3 要求的參照 → 一句原因；可以存 → None。"""
+    st = summation_type_for_save(node)
+    if st is None:
+        return NO_PLAN_PROBLEM
+    if st not in SAVABLE_SUMMATION:
+        return f"DoseSummationType={st}：這種劑量要求的參照（近接、照射記錄或計畫概要）寫不出來，不能存成 RTDOSE"
+    if st in ("FRACTION", "FRACTION_SESSION") and fraction_group_for_save(node) is None:
+        return f"DoseSummationType={st}：來源劑量沒有寫是哪個 fraction group，不能存成 RTDOSE"
+    return None
+
+
+TRANSFORM_RANK = {"NONE": 0, "RIGID": 1, "NON_RIGID": 2}
+SPATIAL_REGISTRATION_SOP = "1.2.840.10008.5.1.4.1.1.66.1"
+DEFORMABLE_REGISTRATION_SOP = "1.2.840.10008.5.1.4.1.1.66.3"
+
+
+def _all(node: dict[str, Any]) -> list[dict[str, Any]]:
+    out = [node]
+    for c in children(node):
+        out += _all(c)
+    return out
+
+
+def spatial_transform_of(node: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """運算鏈用到的空間轉換 → (`SpatialTransformOfDose`, 用到的配準)（PS3.3 C.8.8.3）。
+
+    * 「套用 REG」：形變（DIR）→ `NON_RIGID`，其餘 → `RIGID`；
+    * 劑量計算映回計畫解剖的結果（葉節點帶 `spatial_transform`）、資料庫裡本來就轉換過的劑量（沿用它的參照）。
+    配準：`{sop_instance_uid, sop_class_uid, reg_id, label}` —— `reg_id` 是病例裡存的配準（存檔時再看它有沒有
+    DICOM 物件）；兩個都沒有 ＝ 沒有物件可參照（病例的對位、算劑量時臨時做的形變）。"""
+    kind = "NONE"
+    regs: list[dict[str, Any]] = []
+
+    def add(k: str, ref: dict[str, Any] | None) -> None:
+        nonlocal kind
+        if TRANSFORM_RANK.get(k, 0) > TRANSFORM_RANK[kind]:
+            kind = k
+        if ref and (ref.get("sop_instance_uid") or ref.get("reg_id")):
+            key = (ref.get("sop_instance_uid"), ref.get("reg_id"))
+            if key not in {(r.get("sop_instance_uid"), r.get("reg_id")) for r in regs}:
+                regs.append(ref)
+
+    for n in _all(node):
+        if n.get("op") == "transform":
+            t = n.get("transform") or {}
+            dir_ = t.get("kind") == "DIR"
+            add("NON_RIGID" if dir_ else "RIGID", {
+                "sop_instance_uid": t.get("sop_instance_uid") or None,
+                "sop_class_uid": DEFORMABLE_REGISTRATION_SOP if dir_ else t.get("sop_class_uid")
+                or SPATIAL_REGISTRATION_SOP,
+                "reg_id": t.get("reg_id") if dir_ else None, "label": t.get("label") or "",
+            })  # fmt: skip
+            continue
+        st = str(n.get("spatial_transform") or "").upper()
+        if st in ("RIGID", "NON_RIGID"):
+            add(st, None)
+        if n.get("registration_id"):
+            add(st or "NON_RIGID", {"sop_instance_uid": None, "sop_class_uid": DEFORMABLE_REGISTRATION_SOP,
+                                    "reg_id": str(n["registration_id"]), "label": ""})  # fmt: skip
+        for cls, uid in n.get("registration_refs") or []:
+            add(st or "RIGID", {"sop_instance_uid": str(uid), "sop_class_uid": str(cls or SPATIAL_REGISTRATION_SOP),
+                                "reg_id": None, "label": ""})  # fmt: skip
+    return kind, regs
+
+
 # ── 運算元資格 ────────────────────────────────────────────────────────────────
 
 
@@ -167,6 +253,9 @@ def operand_check(series: Any, frame_groups: tuple[Any, ...], plan_sops_in_case:
     p = series.params or {}
     if series.kind != "dose":
         out.problems.append("不是劑量")
+        return out
+    if (why := not_dose_problem(series)) is not None:
+        out.problems.append(why)
         return out
     units = str(p.get("units") or "").upper()
     if units != "GY":
@@ -193,6 +282,58 @@ def operand_check(series: Any, frame_groups: tuple[Any, ...], plan_sops_in_case:
             out.notes.append("參照的計畫不在病例裡（分次數查不到）")
         if not plans:
             out.notes.append("沒有參照計畫")
+    return out
+
+
+NON_DOSE_QUANTITIES = ("gamma", "uncertainty", "displacement", "letd", "air")
+"""跟劑量走同一套暫存與體素傳輸、但不是劑量的純量場（不能運算、不畫 DVH、不存成 RTDOSE）：
+γ 分析的結果、劑量計算的統計不確定度、形變配準的位移大小（mm）、質子的 LETd（keV/µm）、
+空氣體素的劑量（只拿來顯示：主劑量在空氣裡不報，這份補上空氣的部分）。"""
+
+
+def quantity_of(series: Any) -> str:
+    """`dose`、`gamma`、`uncertainty`、`displacement`、`letd` 或 `air`。"""
+    q = str((series.params or {}).get("quantity") or "")
+    return q if q in NON_DOSE_QUANTITIES else "dose"
+
+
+def is_gamma(series: Any) -> bool:
+    return quantity_of(series) == "gamma"
+
+
+def not_dose_problem(series: Any) -> str | None:
+    """不是劑量的純量場 → 一句說明；是劑量 → None。"""
+    q = quantity_of(series)
+    if q == "gamma":
+        return "γ 圖不是劑量"
+    if q == "uncertainty":
+        return "不確定度圖不是劑量"
+    if q == "displacement":
+        return "位移圖不是劑量"
+    if q == "letd":
+        return "LETd 圖不是劑量"
+    if q == "air":
+        return "空氣裡的劑量只拿來顯示，不是病人的劑量"
+    return None
+
+
+def gamma_operand_problems(series: Any) -> list[str]:
+    """這個劑量能不能拿來做 γ 比較（參考或被評估）。跟運算元不同：射束劑量可以（逐射束比對）。"""
+    p = series.params or {}
+    if series.kind != "dose":
+        return ["不是劑量"]
+    if (why := not_dose_problem(series)) is not None:
+        return [why]
+    out: list[str] = []
+    units = str(p.get("units") or "").upper()
+    if units != "GY":
+        out.append(f"DoseUnits={units or '(缺)'}，不是 Gy")
+    scaling = p.get("dose_grid_scaling")
+    if scaling is not None and not (isinstance(scaling, (int, float)) and np.isfinite(scaling) and scaling > 0):
+        out.append("DoseGridScaling 無效")
+    min_gy = p.get("min_gy")
+    if isinstance(min_gy, (int, float)) and min_gy < 0:
+        out.append("差值（有負值）不能做 γ 比較")
     return out
 
 
@@ -470,6 +611,7 @@ def transform_options(
                         "kind": "REG",
                         "reg_id": r.get("reg_id"),
                         "sop_instance_uid": r.get("sop_instance_uid"),
+                        "sop_class_uid": r.get("sop_class_uid"),
                         "series_date": r.get("series_date"),
                         "label": r.get("label") or "",
                         "inverse": mat is None,

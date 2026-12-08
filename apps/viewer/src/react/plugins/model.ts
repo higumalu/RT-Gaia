@@ -9,12 +9,13 @@ export const STATUS_LABEL: Record<PluginStatus, string> = {
   failed: msg('連不上'),
   'version-mismatch': msg('版本不相容'),
   license: msg('授權未放行'),
+  quarantined: msg('已隔離'),
 };
 
 export function statusClass(status: PluginStatus): 'ok' | 'muted' | 'error' | 'warning' {
   if (status === 'active') return 'ok';
   if (status === 'disabled') return 'muted';
-  if (status === 'failed') return 'error';
+  if (status === 'failed' || status === 'quarantined') return 'error';
   return 'warning';
 }
 

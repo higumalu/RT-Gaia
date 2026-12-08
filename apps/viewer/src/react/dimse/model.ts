@@ -4,7 +4,7 @@
  * 一張節點表，每個節點勾角色（可送出＝它當 SCP；可接收＝它當 SCU）；SCP／SCU 是連線角色，不是節點屬性。
  */
 
-import type { Capability, DicomNode, DimseSettings, FindRow, NodeInput, SendBody, Supports } from './dimseApi';
+import type { Capability, DicomNode, DimseSettings, FindRow, NodeInput, RetrieveBody, SendBody, Supports } from './dimseApi';
 import { msg, t } from '../../core/i18n';
 
 export const CAPABILITIES: readonly Capability[] = ['echo', 'find', 'move', 'get', 'store'];
@@ -337,10 +337,18 @@ export function retrieveBody(
   studies: ReadonlySet<string>,
   series: ReadonlySet<string>,
   method: 'move' | 'get',
-): { study_uids?: string[]; series_uids?: string[]; method: 'move' | 'get' } {
-  const body: { study_uids?: string[]; series_uids?: string[]; method: 'move' | 'get' } = { method };
+  studyOfSeries: ReadonlyMap<string, string> = new Map(),
+): RetrieveBody {
+  const body: RetrieveBody = { method };
   if (studies.size > 0) body.study_uids = [...studies];
-  if (series.size > 0) body.series_uids = [...series];
+  if (series.size > 0) {
+    body.series_uids = [...series];
+    const pairs = body.series_uids.flatMap((uid) => {
+      const study = studyOfSeries.get(uid);
+      return study ? [[uid, study] as const] : [];
+    });
+    if (pairs.length > 0) body.series_study_uids = Object.fromEntries(pairs);
+  }
   return body;
 }
 
@@ -348,13 +356,13 @@ export const RETRIEVE_PHASE_LABEL: Record<string, string> = { queued: msg('排�
 export const SEND_PHASE_LABEL: Record<string, string> = { queued: msg('排隊中'), associate: msg('連線'), store: msg('傳送'), done: msg('完成'), failed: msg('失敗') };
 
 export function summarizeRetrieve(j: { method?: string; completed?: number; received?: number; import?: { counts: Record<string, number> }; error?: string | null }): string {
-  if (j.error) return j.error;
-  const parts: string[] = [];
+  // 失敗時也把已經收到／匯入的數量帶上（C-GET 部分失敗時收到的已經進資料庫）
+  const parts: string[] = j.error ? [j.error] : [];
   if (j.method === 'get') {
     if (j.received !== undefined) parts.push(t('收到 {received}', { received: j.received }));
     const c = j.import?.counts;
     if (c) parts.push(t('接受 {p0}{p1}', { p0: c['accepted'] ?? 0, p1: c['duplicate_same'] ? t(' · 重複 {p0}', { p0: c['duplicate_same'] }) : '' }));
-  } else if (j.completed !== undefined) {
+  } else if (j.completed !== undefined && !(j.error && j.completed === 0)) {
     parts.push(t('對方已送 {completed} 個（由接收端匯入）', { completed: j.completed }));
   }
   return parts.join(' · ');
@@ -390,8 +398,8 @@ export function describeSendTarget(target: SendTarget): string {
 }
 
 export function summarizeSend(j: { sent?: number; total?: number; series_count?: number; failed?: readonly unknown[]; error?: string | null }): string {
-  if (j.error) return j.error;
-  const parts: string[] = [];
+  // 失敗時也把已經收到／匯入的數量帶上（C-GET 部分失敗時收到的已經進資料庫）
+  const parts: string[] = j.error ? [j.error] : [];
   if (j.sent !== undefined) parts.push(t('送出 {sent}{p1}', { sent: j.sent, p1: j.total !== undefined ? ` / ${j.total}` : '' }));
   if (j.series_count !== undefined && j.series_count > 1) parts.push(t('{series_count} 個序列', { series_count: j.series_count }));
   if (j.failed && j.failed.length > 0) parts.push(t('失敗 {length}', { length: j.failed.length }));

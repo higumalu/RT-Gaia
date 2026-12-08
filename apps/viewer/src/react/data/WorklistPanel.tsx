@@ -76,6 +76,15 @@ export function WorklistPanel(props: { me: string | null; onOpen: (c: WorklistCa
               <tr key={c.case_id} data-status={c.status}>
                 <td>
                   <span className={`badge case-status case-status-${c.status}`}>{t(STATUS_LABEL[c.status])}</span>
+                  {c.agent_running ? (
+                    <span className="badge structure-ai-badge" title={t('Agent 正在這個病例上做事')}>
+                      {t('Agent 執行中')}
+                    </span>
+                  ) : c.agent_runs ? (
+                    <span className="badge structure-ai-badge" title={t('Agent 在這個病例做過 {n} 次（開病例 → Agent 面板「過去的執行」看做了什麼、可以復原）', { n: c.agent_runs })}>
+                      {t('Agent {n}', { n: c.agent_runs })}
+                    </span>
+                  ) : null}
                 </td>
                 <td>{c.patient_id ?? <span className="muted">—</span>}</td>
                 <td>

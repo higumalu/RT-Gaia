@@ -5,19 +5,20 @@
  * 差值統計、存成 RTDOSE、丟棄。左側按「存檔…」會打開這裡那個結果的存檔表單。
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ViewerPanelProps } from '../../panels/types';
 import { DoseSaveForm } from './DoseSaveForm';
 import { SignedStats } from './SignedStats';
 import { DOSE_OPS_MODULE_ID, type DoseOpsModuleState } from './state';
 import { summaryText, type DoseOpResult } from './model';
+import { gammaSummaryText } from './gammaModel';
 import { t } from '../../../core/i18n';
 
 export function DoseOpsPanel({ api }: ViewerPanelProps): React.JSX.Element {
   const { studyId, layers } = api.state;
   const doseKey = layers
-    .filter((l) => l.kind === 'dose')
+    .filter((l) => l.kind === 'dose' || l.kind === 'gamma' || l.kind === 'uncertainty' || l.kind === 'displacement' || l.kind === 'letd')
     .map((l) => l.layerId)
     .join('|');
   const [results, setResults] = useState<DoseOpResult[]>([]);
@@ -25,12 +26,15 @@ export function DoseOpsPanel({ api }: ViewerPanelProps): React.JSX.Element {
   const { http } = api;
   const { setError } = api.commands;
   const focus = (api.state.modules[DOSE_OPS_MODULE_ID] as DoseOpsModuleState | undefined)?.focus;
+  // effect 不依賴 api.commands（它常重建）
+  const commandsRef = useRef(api.commands);
+  commandsRef.current = api.commands;
   useEffect(() => {
     if (focus) {
       setOpen({ id: focus, what: 'save' });
-      api.commands.setModuleState(DOSE_OPS_MODULE_ID, { focus: undefined });
+      commandsRef.current.setModuleState(DOSE_OPS_MODULE_ID, { focus: undefined });
     }
-  }, [focus, api.commands]);
+  }, [focus]);
   const reload = useCallback(async (): Promise<void> => {
     if (!studyId) return;
     try {
@@ -64,9 +68,9 @@ export function DoseOpsPanel({ api }: ViewerPanelProps): React.JSX.Element {
           {results.map((r) => (
             <li key={r.series_id} data-series={r.series_id} data-signed={r.signed ? 'true' : 'false'}>
               <div>
-                <strong>{r.text}</strong> <span className="badge">{r.dose_type}</span>
+                <strong>{r.text}</strong> {(r.quantity ?? 'dose') === 'dose' && <span className="badge">{r.dose_type}</span>}
               </div>
-              <div className="muted small">{summaryText(r)}</div>
+              <div className="muted small">{r.gamma ? gammaSummaryText(r.gamma) : summaryText(r)}</div>
               {r.warnings.length > 0 && (
                 <ul className="warning small">
                   {r.warnings.map((w) => (
@@ -80,9 +84,11 @@ export function DoseOpsPanel({ api }: ViewerPanelProps): React.JSX.Element {
                     {t('差值統計')}
                   </button>
                 )}
-                <button type="button" aria-pressed={open?.id === r.series_id && open.what === 'save'} onClick={() => setOpen(open?.id === r.series_id && open.what === 'save' ? null : { id: r.series_id, what: 'save' })}>
-                  {t('存成 RTDOSE…')}
-                </button>
+                {(r.quantity ?? 'dose') === 'dose' && (
+                  <button type="button" aria-pressed={open?.id === r.series_id && open.what === 'save'} onClick={() => setOpen(open?.id === r.series_id && open.what === 'save' ? null : { id: r.series_id, what: 'save' })}>
+                    {t('存成 RTDOSE…')}
+                  </button>
+                )}
                 <button type="button" onClick={() => void discard(r)} title={t('丟棄這個暫存結果（用過它的其他結果不受影響）')}>
                   {t('丟棄')}
                 </button>

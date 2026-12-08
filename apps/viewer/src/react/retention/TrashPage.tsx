@@ -8,14 +8,22 @@ import type { Principal } from '../auth/authApi';
 import { BrandMenu } from '../components/AppNav';
 import { retentionApi, type TrashListing } from './retentionApi';
 import { daysLeft, describeRetentionError, fmtStudy, fmtTime } from './retentionModel';
+import { setTrashDays, trashDays } from './policy';
 import { t } from '../../core/i18n';
+import { confirmDialog } from '../components/confirmDialog';
 
 export function TrashPage(props: { user: Principal | null }): React.JSX.Element {
   const [data, setData] = useState<TrashListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const reload = useCallback(() => {
-    retentionApi.trash().then(setData, (e: unknown) => setError(describeRetentionError(String(e))));
+    retentionApi.trash().then(
+      (listing) => {
+        setTrashDays(listing.days);
+        setData(listing);
+      },
+      (e: unknown) => setError(describeRetentionError(String(e))),
+    );
   }, []);
   useEffect(reload, [reload]);
   const act = (key: string, run: () => Promise<unknown>): void => {
@@ -34,7 +42,7 @@ export function TrashPage(props: { user: Principal | null }): React.JSX.Element 
       <div className="library-body">
         <section className="library-main">
           <p className="muted">
-            {t('刪除的東西先放這裡，{p0}天後自動永久清除；期間可以救回，也可以手動清除。已簽核的結構被刪除時會進封存區（只有管理者可見）。{p1}', { p0: data?.days ?? 14, p1: data && !data.is_admin ? t(' 這裡只列出你自己刪除的。') : '' })}
+            {t('刪除的東西先放這裡，{p0}天後自動永久清除；期間可以救回，也可以手動清除。已簽核的結構被刪除時會進封存區（只有管理者可見）。{p1}', { p0: data?.days ?? trashDays(), p1: data && !data.is_admin ? t(' 這裡只列出你自己刪除的。') : '' })}
           </p>
           {error && <p className="error">{error}</p>}
           {data && !data.available && <p className="warning">{t('沒有資料庫：刪除的結構不會進暫存區。')}</p>}
@@ -79,9 +87,9 @@ export function TrashPage(props: { user: Principal | null }): React.JSX.Element 
                           className="danger"
                           disabled={busy !== null}
                           onClick={() => {
-                            if (window.confirm(t('永久清除「{name}」與它的 {version_count} 個版本？不可復原（簽核與稽核紀錄會保留）。', { name: it.name, version_count: it.version_count }))) {
-                              act(key, () => retentionApi.purgeStructure(it.case_id, it.structure_id));
-                            }
+                            void confirmDialog(t('永久清除「{name}」與它的 {version_count} 個版本？不可復原（簽核與稽核紀錄會保留）。', { name: it.name, version_count: it.version_count }), { okLabel: t('永久清除'), danger: true }).then((ok) => {
+                              if (ok) act(key, () => retentionApi.purgeStructure(it.case_id, it.structure_id));
+                            });
                           }}
                         >
                           {t('永久清除')}
@@ -130,7 +138,9 @@ export function TrashPage(props: { user: Principal | null }): React.JSX.Element 
                               className="danger"
                               disabled={busy !== null}
                               onClick={() => {
-                                if (window.confirm(t('永久刪除這 {file_count} 個 DICOM 檔？不可復原。', { file_count: it.file_count }))) act(it.item_id, () => retentionApi.purgeLibrary(it.item_id));
+                                void confirmDialog(t('永久刪除這 {file_count} 個 DICOM 檔？不可復原。', { file_count: it.file_count }), { okLabel: t('永久清除'), danger: true }).then((ok) => {
+                                  if (ok) act(it.item_id, () => retentionApi.purgeLibrary(it.item_id));
+                                });
                               }}
                             >
                               {t('永久清除')}

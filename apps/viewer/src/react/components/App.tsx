@@ -38,6 +38,7 @@ import {
   arbitrate,
   fromWire,
   isSceneRefetch,
+  keepDisplayState,
   maskGridOf,
   probeClientCapability,
   PushChannel,
@@ -95,6 +96,8 @@ import { registerMprModule } from '../modules/mpr';
 import { registerRegistrationModule } from '../modules/registration';
 import { registerDvhModule } from '../modules/dvh';
 import { registerPlanModule } from '../modules/plan';
+import { registerPlanningModule } from '../modules/planning';
+import { registerBnctModule } from '../modules/bnct';
 import { registerDoseOpsModule } from '../modules/doseops';
 import { registerLayoutModule } from '../modules/layout';
 import { registerMeasureModule } from '../modules/measure';
@@ -106,6 +109,7 @@ import { TouchTitles } from '../device/TouchTitles';
 import { PHONE_CELL_ID, PhoneTabs, PhoneToolRow, PhoneViewBar } from './PhoneChrome';
 import { registerRender3dModule } from '../modules/render3d';
 import { registerRoiModule } from '../modules/roi';
+import { registerAgentModule } from '../agent';
 import { registerReviewModule } from '../modules/review';
 import { registerExportModule } from '../modules/export';
 import { installPluginUis, pluginCatalog, registerPluginsModule } from '../plugins';
@@ -121,7 +125,7 @@ import { ShortcutsDialog } from '../help/ShortcutsDialog';
 import { TourOverlay } from '../help/TourOverlay';
 import { markTourDone, TASK_DRAW_STEPS, tourDone } from '../help/tour';
 import { keyEventOf, resolveGlobalKey } from '../../core/keys';
-import { isEditingTool, listTools } from '../../core';
+import { isEditingTool, listTools, voxelStorageOf } from '../../core';
 import { registerCoreUi } from '../panels/builtins';
 import { ViewerApiProvider } from '../panels/context';
 import { PanelSlot } from '../panels/PanelSlot';
@@ -133,6 +137,7 @@ import { joinList, msg, t } from '../../core/i18n';
 import type { LayoutSpec } from '../../core/panels/layouts';
 import { loadPrefs, prefStorage, savePref } from '../prefs/prefs';
 import { applyIsodoseDefault } from '../prefs/isodoseDefault';
+import { setTrashDays } from '../retention/policy';
 
 /** 結構清單 → 面板要的 meta（含名稱／顏色／TG-263／FoR／hash）。 */
 function structureMetaOf(entry: StructureEntry): StructureMeta {
@@ -149,6 +154,8 @@ function structureMetaOf(entry: StructureEntry): StructureMeta {
     structureSetKind: entry.structureSetKind,
     structureSetOwner: entry.structureSetOwner,
     interpretedType: entry.interpretedType ?? null,
+    densityOverride: entry.densityOverride ?? null,
+    agent: entry.agent ?? null,
     ...(entry.contentHash !== null ? { contentHash: entry.contentHash } : {}),
   };
 }
@@ -212,12 +219,16 @@ registerRegistrationModule();
 registerBuiltinLayouts();
 registerDvhModule();
 registerPlanModule();
+registerPlanningModule();
+registerBnctModule();
 registerDoseOpsModule();
 registerLayoutModule();
 registerMeasureModule();
 registerTemporalModule();
 registerRender3dModule();
 registerRoiModule();
+// Agent：面板與檢視器指令（指令層）
+registerAgentModule();
 // 簽核與匯出模組
 registerReviewModule();
 registerRefLinesModule();
@@ -322,6 +333,7 @@ export function App(): React.JSX.Element {
     void authApi.status().then(
       async (st) => {
         // 帳號偏好（版面、側欄、語言…）先寫進 localStorage，再讓檢視器掛上
+        setTrashDays(st.trash_days);
         if (st.mode === 'required' && st.user !== null && (await loadPrefs())) reloadPrefsIntoState();
         else applyIsodoseDefault(); // 沒有帳號偏好時（auth off）就用這台瀏覽器的
         setAuthMode(st.mode);
@@ -463,6 +475,7 @@ export function App(): React.JSX.Element {
     onRemoteMaskChange: (info) => {
       fetchedMasks.current.delete(`${info.structureId}@${info.frameIndex ?? 'static'}`);
       setSession((prev) => ({ ...prev, layers: [...prev.layers] }));
+      structuresSoonRef.current?.();
     },
   });
   /** effect 的非同步回呼裡要讀**最新的** snapshot（全解析度抓完時決定留哪幾幀）。 */
@@ -614,7 +627,7 @@ export function App(): React.JSX.Element {
         //    可見的再補 lod=0（漸進式 lod）
         const volumeSeriesIds = [
           ...seriesIds,
-          ...layers.filter((l) => l.kind === 'dose').map((l) => l.contentRef),
+          ...layers.filter((l) => l.kind !== 'image' && voxelStorageOf(l.kind) === 'volume').map((l) => l.contentRef),
         ];
         fetchedFullRes.current.clear();
         fullResInflight.current.clear();
@@ -701,6 +714,8 @@ export function App(): React.JSX.Element {
         } catch (error) {
           // 抓失敗要把 key 放回去，否則永遠不會重試
           fetchedMasks.current.delete(key);
+          // 404：結構在排隊時被刪了（別的分頁、別人、復原 Agent 的執行）—— 刪除的推送會把圖層拿掉，不是錯誤
+          if (error instanceof Error && error.message.startsWith('HTTP 404 ')) return;
           setSession((prev) => ({
             ...prev,
             error: t('mask 載入失敗（{label}）：{p1}', { label: layer.label, p1: error instanceof Error ? error.message : String(error) }),
@@ -739,7 +754,7 @@ export function App(): React.JSX.Element {
     const needed = neededFullResFrames(snapshot.layers, snapshot.temporal, snapshot.viewportFrames);
     const wants: { layer: Layer; frame: number | null }[] = [];
     for (const layer of snapshot.layers) {
-      if ((layer.kind !== 'image' && layer.kind !== 'dose') || !layer.visible) continue;
+      if (voxelStorageOf(layer.kind) !== 'volume' || !layer.visible) continue;
       const frames = typeof layer.frameIndex === 'number' ? [layer.frameIndex] : [...(needed.get(layer.contentRef) ?? [])];
       for (const frame of frames) if (!wants.some((w) => w.layer.contentRef === layer.contentRef && w.frame === frame)) wants.push({ layer, frame });
     }
@@ -910,7 +925,7 @@ export function App(): React.JSX.Element {
         }
         // 可見的再補 lod=0；隱藏的留在 lod 2，顯示時由下面的 effect 補
         const visible = new Set(
-          layers.filter((l) => (l.kind === 'image' || l.kind === 'dose') && l.visible).map((l) => l.contentRef),
+          layers.filter((l) => voxelStorageOf(l.kind) === 'volume' && l.visible).map((l) => l.contentRef),
         );
         for (const seriesId of volumeSeriesIds.filter((id) => visible.has(id))) {
           if (runId !== loadRun.current) return;
@@ -972,6 +987,7 @@ export function App(): React.JSX.Element {
    * 攤開／收回（時間軸不變）推送沒到就停在原地。
    */
   const refetchSceneRef = useRef<(() => Promise<void>) | null>(null);
+  const structuresSoonRef = useRef<(() => void) | null>(null);
   refetchSceneRef.current = refetchScene;
   const syncSceneAfter = useCallback(
     (before: number): void => {
@@ -1046,10 +1062,10 @@ export function App(): React.JSX.Element {
         // 🔴 不改 `session.gridSet` —— 它的 identity 一變，useScene 就會整個重建 host
         //（體積全部重抓）。FrameGroup 的真相在 host；`state.frameGroups` 讀的是 snapshot。
         commands.setFrameGroups(frameGroups);
-        setSession((prev) => ({ ...prev, layers, structureSets }));
+        setSession((prev) => ({ ...prev, layers: keepDisplayState(prev.layers, layers), structureSets }));
         return;
       }
-      setSession((prev) => ({ ...prev, layers, structureSets }));
+      setSession((prev) => ({ ...prev, layers: keepDisplayState(prev.layers, layers), structureSets }));
     };
     applySceneRef.current = applyScene;
     const channel = new PushChannel(url, {
@@ -1081,6 +1097,8 @@ export function App(): React.JSX.Element {
         if (!commands.remoteMaskUpdate(structureId, frameIndex, String(payload.contentHash))) return;
         fetchedMasks.current.delete(`${structureId}@${frameIndex ?? 'static'}`);
         setSession((prev) => ({ ...prev, layers: [...prev.layers] }));
+        // 別人（或 agent）改的：清單上的體積、狀態也要跟著（以前只重抓輪廓，清單停在舊體積）
+        structuresSoonRef.current?.();
       },
       onLayer: (kind, layer) => {
         pushSeq.current += 1;
@@ -1306,6 +1324,15 @@ export function App(): React.JSX.Element {
       if (!caseLoading.current && sessionRef.current.structures.some((st) => !have.has(st.structureId))) void refetchSceneRef.current?.();
     }, 1500);
   }, [transport]);
+  /** 推送來的輪廓修改：0.5 秒內的併成一次重抓結構清單（人用筆刷連續改時不會每一筆都打一次）。 */
+  const structuresTimer = useRef<number | null>(null);
+  structuresSoonRef.current = () => {
+    if (structuresTimer.current !== null) window.clearTimeout(structuresTimer.current);
+    structuresTimer.current = window.setTimeout(() => {
+      structuresTimer.current = null;
+      void refreshStructures().catch(() => undefined);
+    }, 500);
+  };
   const markSaved = useCallback(() => setLastSavedAt(Date.now()), []);
   // 結構集清單（含工作集）—— `GET /cases/{id}/structure-sets`
   const refreshStructureSets = useCallback(async () => {
@@ -1379,7 +1406,7 @@ export function App(): React.JSX.Element {
       setTransformEnabled: commands.setTransformEnabled,
       setFrameGroupTransform: commands.setFrameGroupTransform,
       currentTransformToPrimary: commands.currentTransformToPrimary,
-      submitFrameGroupTransform: async (uid) => {
+      submitFrameGroupTransform: async (uid, opts) => {
         const fgs = commands.currentFrameGroups();
         const fg = fgs.find((f) => f.frameOfReferenceUid === uid);
         const primary = fgs.find((f) => f.role === 'primary');
@@ -1391,7 +1418,8 @@ export function App(): React.JSX.Element {
             fixedSeriesId: primary.seriesId,
             movingSeriesId: fg.seriesId,
             applyToFrameGroup: true,
-            description: t('檢視器對位微調'),
+            description: opts?.source === 'auto' ? t('自動剛性配準') : t('檢視器對位微調'),
+            ...(opts?.source ? { source: opts.source } : {}),
           }),
         );
         // 後端會推 scene.replace（帶新的 frameGroups）→ onScene → setFrameGroups 清掉覆寫
@@ -1593,6 +1621,14 @@ export function App(): React.JSX.Element {
         })),
       probeVoxel: commands.probeVoxel,
       viewportCameras: commands.viewportCameras,
+      captureViewport: commands.captureViewport,
+      toolContext: commands.toolContext,
+      sliceNav: commands.sliceNav,
+      goToSlice: (viewportId, index) => {
+        commands.scrubSlice(viewportId, 'begin');
+        commands.scrubSlice(viewportId, 'move', index);
+        commands.scrubSlice(viewportId, 'end');
+      },
       setViewportHiddenLayers: commands.setViewportHiddenLayers,
       setActiveTool: commands.setActiveTool,
       setBrush: commands.setBrush,
@@ -1609,17 +1645,21 @@ export function App(): React.JSX.Element {
       setEditableBox: commands.setEditableBox,
       loadCase: (next) => {
         // 未提交、失敗、未保存 plugin 結果 → 同一個判斷、同一句話
-        if (!confirmLeave(t('切換病例'))) return;
-        disposeModules(); // 模組的 onDispose（plugin 清 painter／訂閱）
-        void load(next);
+        void confirmLeave(t('切換病例')).then((ok) => {
+          if (!ok) return;
+          disposeModules(); // 模組的 onDispose（plugin 清 painter／訂閱）
+          void load(next);
+        });
       },
       reloadCase: () => {
-        if (!confirmLeave(t('重新載入'))) return;
-        disposeModules();
-        void load(null);
+        void confirmLeave(t('重新載入')).then((ok) => {
+          if (!ok) return;
+          disposeModules();
+          void load(null);
+        });
       },
-      closeCase: () => {
-        if (!confirmLeave(t('關閉病例'))) return;
+      closeCase: () => void confirmLeave(t('關閉病例')).then((ok) => {
+        if (!ok) return;
         disposeModules();
         const sid = session.sessionId;
         const label = caseSummaryOf(session.layers, session.gridSet?.frameGroups ?? [])?.text ?? source;
@@ -1645,7 +1685,7 @@ export function App(): React.JSX.Element {
               closed: { selection: rel.selection ?? null, label },
             });
           });
-      },
+      }),
       reopenCase: () => {
         const closed = session.closed;
         if (closed === null) return;
@@ -1670,7 +1710,7 @@ export function App(): React.JSX.Element {
         let count = 0;
         for (const layer of session.layers) {
           if (layer.visible) continue;
-          if (layer.kind === 'image' || layer.kind === 'dose') {
+          if (voxelStorageOf(layer.kind) === 'volume') {
             const b = commands.dropImageLod(layer.contentRef, 0);
             if (b > 0) {
               imageBytes += b;

@@ -16,6 +16,7 @@ import { require_ } from '../geometry';
 import { registerLayerRenderer } from '../raster/registry';
 import type { LayerRendererPlugin } from '../raster/types';
 import { hasTool, registerTool, type ToolPlugin } from '../tools/registry';
+import { hasCommand, registerCommand, type CommandSpec } from '../commands/registry';
 import { hasLayout, registerLayout, type LayoutSpec } from './layouts';
 import { t } from '../i18n';
 import type { FormFactor } from '../device/formFactor';
@@ -134,6 +135,9 @@ export interface ModuleManifest {
   readonly tools?: readonly ToolPlugin[];
   readonly layouts?: readonly LayoutSpec[];
   readonly panels?: readonly PanelRegistration[];
+  /** 指令層：這個模組能做的事（agent 與按鈕共用）。SDK 0.1.3 起。 */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly commands?: readonly CommandSpec<any, any>[];
   /** → `/api/v1/modules/{id}/...` */
   readonly apiNamespace?: string;
   /** 切病例／停用 plugin 時呼叫：清 painter、訂閱、計時器。 */
@@ -156,6 +160,7 @@ export function registerModule(manifest: ModuleManifest): void {
   for (const tool of manifest.tools ?? []) if (!hasTool(tool.id)) registerTool(tool);
   for (const layout of manifest.layouts ?? []) if (!hasLayout(layout.id)) registerLayout(layout);
   for (const panel of manifest.panels ?? []) registerPanel(panel);
+  for (const command of manifest.commands ?? []) if (!hasCommand(command.id)) registerCommand(command);
 }
 
 /** 切病例時呼叫每個模組的 `onDispose`（有登記的才有）；例外只記到 console，不影響其他模組。 */

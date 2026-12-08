@@ -532,6 +532,8 @@ def build_case_dataset(
             registrations.append(read_registration(entry.paths[0]))
         except ContractViolation as exc:
             warnings.append(f"REG {uid} 略過：{exc}")
+    # 剛性的 REG 先找；DIR 的剛性部分只在沒有剛性 REG 時才用來擺放
+    registrations.sort(key=lambda r: r.deformable)
     for uid, bundle in images.items():
         if bundle.role == "primary":
             continue
@@ -588,6 +590,7 @@ def build_case_dataset(
                 "kind": "import",  # 匯入集唯讀；工作集 kind="work"
                 "label": label,
                 "series_instance_uid": uid if entry is not None else None,
+                "sop_instance_uid": _sop_uid(path),
                 "image_series_uid": target.entry.series_instance_uid,
                 "image_label": f"{_modality_of(target.entry)} {target.entry.series_date}".strip(),
                 "frame_of_reference_uid": grid.frame_of_reference_uid,
@@ -744,9 +747,11 @@ def build_case_dataset(
             {
                 "series_instance_uid": puid,
                 "sop_instance_uid": ph.sop_instance_uid,
+                "sop_class_uid": ph.sop_class_uid,
                 "label": ph.label,
                 "frame_of_reference_uid": ph.frame_of_reference_uid,
                 "path": ph.path,
+                "records": plan_records(index, puid),
             }
         )
 
@@ -764,10 +769,30 @@ def build_case_dataset(
         temporal_groups=tuple(tg for b in images.values() if (tg := b.temporal_group) is not None),
         structure_sets=tuple(structure_sets),
         plans=tuple(plans),
+        deformable_registrations=tuple(
+            {
+                "reg_id": f"dicom:{r.sop_instance_uid}:{n}",
+                "sop_instance_uid": r.sop_instance_uid,
+                "series_instance_uid": r.series_instance_uid,
+                "index": n,
+                "path": str(r.path),
+                "label": (index.series[r.series_instance_uid].series_description or "")
+                if r.series_instance_uid in index.series
+                else "",
+                "series_date": r.series_date,
+                "fixed_frame_of_reference_uid": r.frame_of_reference_uid,
+                "moving_frame_of_reference_uid": i.source_frame_of_reference_uid,
+            }
+            for r in registrations
+            if r.deformable
+            for n, i in enumerate(r.items)
+        ),
         registrations=tuple(
             {
                 "reg_id": r.series_instance_uid,
                 "sop_instance_uid": r.sop_instance_uid,
+                # 劑量存回 RTDOSE 時 ReferencedSpatialRegistrationSequence 的 SOP Class
+                "sop_class_uid": "1.2.840.10008.5.1.4.1.1.66.3" if r.deformable else "1.2.840.10008.5.1.4.1.1.66.1",
                 "series_date": r.series_date,
                 "label": (index.series[r.series_instance_uid].series_description or "")
                 if r.series_instance_uid in index.series
@@ -783,6 +808,7 @@ def build_case_dataset(
                 ],
             }
             for r in registrations
+            if not r.deformable
         ),
         verifies=(
             "真實資料的意外（幾何推論、非等向 spacing、ROI 命名、缺欄位）",
@@ -805,6 +831,33 @@ def build_case_dataset(
 
 
 # ── 輔助 ─────────────────────────────────────────────────────────────────────
+
+
+def plan_records(index: LibraryIndex, plan_uid: str) -> list[dict[str, Any]]:
+    """參照這份計畫的照射記錄（RTRECORD，每個 instance 一筆），依照射日期時間排。開病例時跟著計畫一起來。"""
+    out: list[dict[str, Any]] = []
+    for s in index.by_modality("RTRECORD"):
+        if s.links.get("plan_uid") != plan_uid:
+            continue
+        for h in s.instances:
+            r = h.refs
+            out.append(
+                {
+                    "record_id": h.sop_instance_uid,
+                    "sop_instance_uid": h.sop_instance_uid,
+                    "sop_class_uid": h.sop_class_uid,
+                    "series_instance_uid": s.series_instance_uid,
+                    "path": h.path,
+                    "treatment_date": r.get("treatment_date") or "",
+                    "treatment_time": r.get("treatment_time") or "",
+                    "ion": bool(r.get("ion")),
+                    "fractions": list(r.get("fractions") or []),
+                    "beam_numbers": list(r.get("beam_numbers") or []),
+                    "termination": list(r.get("termination") or []),
+                    "delivery_types": list(r.get("delivery_types") or []),
+                }
+            )
+    return sorted(out, key=lambda x: (x["treatment_date"], x["treatment_time"], x["record_id"]))
 
 
 def _image_for_rtstruct(
@@ -897,6 +950,7 @@ def _to_phantom_structures(
             and (len(loaded) <= SHOW_ALL_UP_TO_STRUCTURES or n < DEFAULT_VISIBLE_PER_STRUCTURE_SET),
             preloaded=(s.offset_ijk, s.size_ijk, s.block),
             interpreted_type=s.interpreted_type,
+            density_override=s.density_override,
             structure_set_id=structure_set_id,
             temporal_group_id=temporal_group_id,
             frame_index=frame_index if temporal_group_id is not None else None,
@@ -938,3 +992,14 @@ def _series_meta(entry: SeriesEntry, *, geometry: SeriesGeometry | None = None) 
     if geometry is not None:
         meta["slice_count"] = len(geometry.files)
     return meta
+
+
+def _sop_uid(path: Any) -> str | None:
+    """RTSTRUCT 的 SOPInstanceUID（建議計畫的 RTPLAN 要參照它）。"""
+    import pydicom
+
+    try:
+        ds = pydicom.dcmread(str(path), stop_before_pixels=True, specific_tags=["SOPInstanceUID"])
+    except Exception:  # noqa: BLE001 - 讀不到就不參照
+        return None
+    return str(ds.get("SOPInstanceUID") or "") or None

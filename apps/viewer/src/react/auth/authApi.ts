@@ -24,6 +24,8 @@ export interface AuthStatus {
   readonly bootstrap_needed: boolean;
   readonly user: Principal | null;
   readonly password_policy?: { readonly min_length: number; readonly max_failures: number; readonly lockout_minutes: number };
+  /** 暫存區保留天數（`RTGAIA_TRASH_DAYS`）。 */
+  readonly trash_days?: number;
 }
 
 export const ROLE_LABEL: Record<Role, string> = { viewer: msg('檢視'), contourer: msg('勾畫'), approver: msg('審核'), admin: msg('管理') };
@@ -153,7 +155,16 @@ export function installUnauthorizedRedirect(onUnauthorized: () => void): void {
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const response = await original(input, init);
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (response.status === 401 && url.includes('/api/v1/') && !url.includes('/api/v1/auth/')) onUnauthorized();
+    if (response.status === 401 && url.includes('/api/v1/') && !url.includes('/api/v1/auth/')) {
+      // Agent 的金鑰失效不是本人沒登入（伺服器回 409；舊版回 401 時也別把人登出）
+      void response
+        .clone()
+        .json()
+        .catch(() => null)
+        .then((body: { code?: string } | null) => {
+          if (body?.code !== 'AGENT_TOKEN_INVALID') onUnauthorized();
+        });
+    }
     return response;
   });
 }

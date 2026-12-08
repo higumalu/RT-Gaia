@@ -10,6 +10,7 @@ import { BrandMenu } from '../components/AppNav';
 import { retentionApi, type ArchiveDetail, type DeletedStructure } from './retentionApi';
 import { describeRetentionError, fmtStudy, fmtTime } from './retentionModel';
 import { t } from '../../core/i18n';
+import { confirmDialog } from '../components/confirmDialog';
 
 export function ArchivePage(props: { user: Principal | null }): React.JSX.Element {
   const isAdmin = props.user?.role === 'admin';
@@ -97,17 +98,16 @@ export function ArchivePage(props: { user: Principal | null }): React.JSX.Elemen
                           onNote={setNote}
                           onSaveNote={() => act(() => retentionApi.archiveNote(it.case_id, it.structure_id, note))}
                           onRestore={() => {
-                            if (window.confirm(t('把「{name}」救回原病例？它會以「已簽核」狀態回到原結構集。', { name: it.name }))) {
-                              act(() => retentionApi.restoreArchived(it.case_id, it.structure_id), () => setOpen(null));
-                            }
+                            void confirmDialog(t('把「{name}」救回原病例？它會以「已簽核」狀態回到原結構集。', { name: it.name }), { okLabel: t('救回') }).then((ok) => {
+                              if (ok) act(() => retentionApi.restoreArchived(it.case_id, it.structure_id), () => setOpen(null));
+                            });
                           }}
                           onPurge={() => {
-                            if (
-                              window.confirm(t('永久刪除已簽核的「{name}」與它的 {version_count} 個版本？不可復原。', { name: it.name, version_count: it.version_count })) &&
-                              window.confirm(t('再確認一次：這是已簽核的臨床資料，刪除後無法救回（簽核與稽核紀錄會保留）。'))
-                            ) {
+                            void (async () => {
+                              if (!(await confirmDialog(t('永久刪除已簽核的「{name}」與它的 {version_count} 個版本？不可復原。', { name: it.name, version_count: it.version_count }), { okLabel: t('永久刪除'), danger: true }))) return;
+                              if (!(await confirmDialog(t('再確認一次：這是已簽核的臨床資料，刪除後無法救回（簽核與稽核紀錄會保留）。'), { okLabel: t('永久刪除'), danger: true }))) return;
                               act(() => retentionApi.purgeArchived(it.case_id, it.structure_id), () => setOpen(null));
-                            }
+                            })();
                           }}
                         />
                       );

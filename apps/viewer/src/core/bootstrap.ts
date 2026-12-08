@@ -8,11 +8,16 @@
  * 只是少了東西。（這個 bug 是用真的 Chrome 載入頁面才發現的。）
  */
 
+import { AIR_DOSE_KIND, registerAirDoseModule } from './raster/airDoseModule';
 import { registerBuiltins } from './raster/builtins';
 import { registerBuiltinColormaps } from './raster/colormaps';
 import { DOSE_KIND, registerDoseModule } from './raster/doseModule';
+import { GAMMA_KIND, registerGammaModule } from './raster/gammaModule';
 import { listLayerKinds } from './raster/kinds';
 import { listLayerRenderers } from './raster/registry';
+import { registerUncertaintyModule, UNCERTAINTY_KIND } from './raster/uncertaintyModule';
+import { DISPLACEMENT_KIND, registerDisplacementModule } from './raster/displacementModule';
+import { LETD_KIND, registerLetdModule } from './raster/letdModule';
 import { registerVoxelStorage } from './scene/volumeStore';
 import { registerBuiltinTools } from './tools/builtins';
 import { hasZstdDecoder } from './transport/decode';
@@ -25,6 +30,21 @@ export function registerCoreBuiltins(): void {
   // 劑量是第一個「非核心」kind —— 走的是與第三方模組相同的註冊路徑
   registerDoseModule();
   registerVoxelStorage(DOSE_KIND, 'volume');
+  // γ 圖：體素跟劑量一樣是 f32 volume，但是自己的 kind（不是劑量）
+  registerGammaModule();
+  registerVoxelStorage(GAMMA_KIND, 'volume');
+  // 劑量計算的統計不確定度：同上，不是劑量
+  registerUncertaintyModule();
+  registerVoxelStorage(UNCERTAINTY_KIND, 'volume');
+  // 形變配準的位移大小（mm）：同上，不是劑量
+  registerDisplacementModule();
+  registerVoxelStorage(DISPLACEMENT_KIND, 'volume');
+  // 質子的 LETd（keV/µm）：同上，不是劑量
+  registerLetdModule();
+  registerVoxelStorage(LETD_KIND, 'volume');
+  // 空氣裡的劑量（只顯示）：借劑量的 colorwash，不是劑量
+  registerAirDoseModule();
+  registerVoxelStorage(AIR_DOSE_KIND, 'volume');
   // 逐 id 冪等 —— 不能用「空的才註冊」：模組可能已先註冊自己的工具（曾經因此回歸）
   registerBuiltinTools();
   // 🔴 少了這個，真瀏覽器一載入影像就 `[W8] 尚未註冊解壓器`（見 transport/zstd.ts）

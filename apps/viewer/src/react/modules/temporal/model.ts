@@ -4,6 +4,7 @@
 
 import type { Layer, TemporalState } from '../../../core';
 import { msg, t } from '../../../core/i18n';
+import { voxelStorageOf } from '../../../core/scene/volumeStore';
 
 const KIND_LABEL: Record<TemporalState['kind'], string> = { cyclic: msg('呼吸／心臟相位'), series: msg('時間序列'), stream: msg('即時串流') };
 
@@ -141,7 +142,8 @@ export function neededFullResFrames(
     out.set(id, set);
   };
   for (const l of layers) {
-    if ((l.kind !== 'image' && l.kind !== 'dose') || !l.visible) continue;
+    // 體素是 volume 的都算（影像、劑量、γ 圖）；mask 另有自己的抓法
+    if (voxelStorageOf(l.kind) !== 'volume' || !l.visible) continue;
     if (typeof l.frameIndex === 'number') {
       add(l.contentRef, l.frameIndex);
       continue;
@@ -172,22 +174,8 @@ export function compareFrames(cursor: number, frameCount: number): [number, numb
   return [cursor % n, (cursor + Math.floor(n / 2)) % n];
 }
 
-/** 後端錯誤（`HTTP 409 …: {"detail":{"message":…}}`）→ 給人看的那一句。 */
-export function backendMessage(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  const at = text.indexOf('{');
-  if (at >= 0) {
-    try {
-      const body = JSON.parse(text.slice(at)) as { detail?: { message?: string } | string; message?: string };
-      if (typeof body.detail === 'object' && body.detail?.message) return body.detail.message;
-      if (typeof body.detail === 'string') return body.detail;
-      if (body.message) return body.message;
-    } catch {
-      /* 不是 JSON → 原文 */
-    }
-  }
-  return text;
-}
+/** 後端錯誤 → 給人看的那一句（共用的在 core）。 */
+export { backendMessage } from '../../../core/transport/errors';
 
 /** 組成 4D 的對話框：一張影像的預設名稱 —— 描述裡讀得出相位（「40%」「Gated, 40.0%」）就用它，否則序列號。 */
 export function defaultFrameLabel(meta: Readonly<Record<string, unknown>> | undefined, n: number): string {

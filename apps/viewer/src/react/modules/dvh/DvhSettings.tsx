@@ -50,7 +50,7 @@ export function DvhSettings({ api }: ViewerPanelProps): React.JSX.Element {
                 title={t('把 DVH 圖放到「{p0}」那一格（每格右上角的選單也能換）', { p0: putTarget.label ?? putTarget.cellId })}
                 onClick={() => api.commands.setCellContent(putTarget.cellId, { kind: 'panel', panelId: DVH_CHART_PANEL_ID })}
               >
-                {t('放到格子')}
+                {api.state.formFactor === 'phone' ? t('放到影像區') : t('放到格子')}
               </button>
             )
           ) : (

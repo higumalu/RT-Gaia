@@ -56,6 +56,9 @@ class LoadedStructure:
     geometric_types: tuple[str, ...]
     skipped_contours: int = 0
     """落在網格外或退化而未光柵化的輪廓數。**不得靜默丟棄。**"""
+    density_override: dict[str, Any] | None = None
+    """`ROIPhysicalPropertiesSequence` 的密度（TPS 指定的覆寫，例如床板、假牙、bolus）：
+    `{property: REL_ELEC_DENSITY｜MASS_DENSITY｜REL_MASS_DENSITY, value, source: "rtstruct"}`；劑量計算照它改材質。"""
     empty: bool = False
     """2026-09-18：RTSTRUCT 裡有這個 ROI 但沒有任何輪廓（例：AI 找不到的器官以 allow_empty 匯出）。
     保留為空結構讓使用者看得到「這個 ROI 存在但是空的」，而不是匯入時默默少一個。"""
@@ -194,6 +197,11 @@ def read_rtstruct(
         int(o.ReferencedROINumber): str(getattr(o, "RTROIInterpretedType", "") or "")
         for o in getattr(ds, "RTROIObservationsSequence", [])
     }
+    density_by_roi = {
+        int(o.ReferencedROINumber): d
+        for o in getattr(ds, "RTROIObservationsSequence", [])
+        if (d := density_property(o)) is not None
+    }
 
     if strict_frame_of_reference:
         declared = {str(getattr(roi, "ReferencedFrameOfReferenceUID", "")) for roi in rois} - {""}
@@ -277,6 +285,7 @@ def read_rtstruct(
                     color_rgb=(int(color[0]), int(color[1]), int(color[2])),
                     roi_number=roi_number,
                     interpreted_type=types_by_roi.get(roi_number) or None,
+                    density_override=density_by_roi.get(roi_number),
                     offset_ijk=(0, 0, 0),
                     size_ijk=(1, 1, 1),
                     block=np.zeros((1, 1, 1), dtype=np.uint8),
@@ -295,6 +304,7 @@ def read_rtstruct(
                 color_rgb=(int(color[0]), int(color[1]), int(color[2])),
                 roi_number=roi_number,
                 interpreted_type=types_by_roi.get(roi_number) or None,
+                density_override=density_by_roi.get(roi_number),
                 offset_ijk=offset,
                 size_ijk=size,
                 block=np.ascontiguousarray(block, dtype=np.uint8),
@@ -331,6 +341,59 @@ def _crop_planes(planes: dict[int, np.ndarray], touched: set[int]) -> tuple[Int3
     return offset, size, np.ascontiguousarray(block)
 
 
+DENSITY_PROPERTIES = ("REL_ELEC_DENSITY", "MASS_DENSITY", "REL_MASS_DENSITY")
+"""劑量計算用得上的 ROI 物理性質（PS3.3 C.8.8.8：相對電子密度、質量密度 g/cm³、相對水的質量密度）。"""
+
+
+MATERIAL_MATCH_TOL = 0.01
+"""ELEM_FRACTION 對材料表：每個元素的質量分率差都在這以內才算同一個材料。"""
+
+
+def _material_of(observation: Any) -> str | None:
+    """ELEM_FRACTION 的組成對得上植入物材料表的哪一個（沒有就 None）。"""
+    from rtgaia_dosecalc.ct_calibration import IMPLANT_MATERIALS
+    from rtgaia_dosecalc.gpumc.tables import ATOMIC
+
+    by_z = {z: sym for sym, (z, _a) in ATOMIC.items()}
+    for p in getattr(observation, "ROIPhysicalPropertiesSequence", []) or []:
+        if str(getattr(p, "ROIPhysicalProperty", "") or "").strip().upper() != "ELEM_FRACTION":
+            continue
+        comp: dict[str, float] = {}
+        for it in getattr(p, "ROIElementalCompositionSequence", []) or []:
+            try:
+                sym = by_z.get(int(it.ROIElementalCompositionAtomicNumber))
+                frac = float(it.ROIElementalCompositionAtomicMassFraction)
+            except (AttributeError, TypeError, ValueError):
+                return None
+            if sym is None:
+                return None
+            comp[sym] = comp.get(sym, 0.0) + frac
+        for key, m in IMPLANT_MATERIALS.items():
+            ref = m["composition"]
+            if set(ref) == set(comp) and all(abs(ref[e] - comp[e]) <= MATERIAL_MATCH_TOL for e in ref):
+                return key
+    return None
+
+
+def density_property(observation: Any) -> dict[str, Any] | None:
+    """一個 `RTROIObservationsSequence` 項目的密度覆寫；有好幾個時取第一個認得的。值不是正數就不算。質量密度加上
+    對得上植入物材料表的元素組成（ELEM_FRACTION）→ 材料覆寫。"""
+    material = _material_of(observation)
+    for p in getattr(observation, "ROIPhysicalPropertiesSequence", []) or []:
+        prop = str(getattr(p, "ROIPhysicalProperty", "") or "").strip().upper()
+        if prop not in DENSITY_PROPERTIES:
+            continue
+        try:
+            value = float(p.ROIPhysicalPropertyValue)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if value > 0:
+            if material is not None and prop == "MASS_DENSITY":
+                return {"property": "MATERIAL", "material": material, "value": value, "source": "rtstruct"}
+            return {"property": prop, "value": value, "source": "rtstruct"}
+    return None
+
+
 def summarize(structures: list[LoadedStructure], grid: Grid) -> list[dict[str, Any]]:
     """給 `_test/state` 與除錯用的摘要。"""
     return [
@@ -339,6 +402,7 @@ def summarize(structures: list[LoadedStructure], grid: Grid) -> list[dict[str, A
             "name": s.name,
             "roi_number": s.roi_number,
             "interpreted_type": s.interpreted_type,
+            "density_override": s.density_override,
             "volume_cc": round(s.volume_cc(grid), 3),
             "slice_count": s.slice_count,
             "contour_count": s.contour_count,

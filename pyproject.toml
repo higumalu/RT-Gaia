@@ -1,15 +1,16 @@
 [project]
 name = "rt-gaia-workspace"
-version = "0.1.0"
+version = "0.2.0"
 description = "RT-Gaia workspace root (not installed): radiotherapy image viewing and editing"
 license = "MIT"
 requires-python = ">=3.11"
 
 [tool.uv.workspace]
-members = ["packages/rtgaia-geom", "packages/rtgaia-core", "packages/rtgaia-server", "packages/rtgaia-testbe", "packages/rtgaia-plugin-sdk"]
+members = ["packages/rtgaia-geom", "packages/rtgaia-dosecalc", "packages/rtgaia-core", "packages/rtgaia-server", "packages/rtgaia-testbe", "packages/rtgaia-plugin-sdk"]
 
 [tool.uv.sources]
 rtgaia-geom = { workspace = true }
+rtgaia-dosecalc = { workspace = true }
 rtgaia-core = { workspace = true }
 rtgaia-server = { workspace = true }
 rtgaia-plugin-sdk = { workspace = true }

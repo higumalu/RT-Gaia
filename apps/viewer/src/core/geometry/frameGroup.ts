@@ -20,7 +20,7 @@ import { t } from '../i18n';
 export type FrameGroupRole = 'primary' | 'secondary';
 export type TransformKind = 'identity' | 'rigid' | 'resampled';
 /** `shared_frame`：與 primary 同一個 FoR，本來就在同一個空間，無需對位。 */
-export type RegistrationSource = 'REG' | 'none' | 'manual' | 'phantom' | 'shared_frame';
+export type RegistrationSource = 'REG' | 'none' | 'manual' | 'auto' | 'phantom' | 'shared_frame';
 
 /**
  * `transformToPrimary` 是**從哪裡來的**。

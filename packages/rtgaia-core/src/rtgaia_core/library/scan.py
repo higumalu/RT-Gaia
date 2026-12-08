@@ -22,7 +22,7 @@ import pydicom
 from ..phi import hash_patient_name
 
 IMAGE_MODALITIES = frozenset({"CT", "MR", "PT", "CBCT", "NM", "US"})
-RT_MODALITIES = frozenset({"RTSTRUCT", "RTDOSE", "RTPLAN", "REG"})
+RT_MODALITIES = frozenset({"RTSTRUCT", "RTDOSE", "RTPLAN", "REG", "RTRECORD"})
 
 # 掃描時一次讀完的標籤。序列類標籤（RTSTRUCT／RTDOSE／RTPLAN／REG 的參照）也在
 # 這裡，因此索引建好之後**不必再開任何檔案**就能畫出參照圖。
@@ -77,6 +77,10 @@ _TAGS = [
     "ReferencedStructureSetSequence",
     "DoseReferenceSequence",
     "FractionGroupSequence",
+    # RTRECORD（照射記錄）
+    "TreatmentDate",
+    "TreatmentTime",
+    "TreatmentSessionIonBeamSequence",
     # REG
     "RegistrationSequence",
     "DeformableRegistrationSequence",
@@ -246,6 +250,22 @@ def _refs_for(ds: pydicom.Dataset, modality: str) -> dict[str, Any]:
                 "fractions_planned": [f for f in fractions if f is not None],
             }
         )
+    elif modality == "RTRECORD":
+        beams = list(ds.get("TreatmentSessionIonBeamSequence", []) or [])
+        refs.update(
+            {
+                "referenced_plan_sop_uids": [
+                    _str(x, "ReferencedSOPInstanceUID") for x in ds.get("ReferencedRTPlanSequence", []) or []
+                ],
+                "treatment_date": _str(ds, "TreatmentDate"),
+                "treatment_time": _str(ds, "TreatmentTime"),
+                "ion": bool(beams),
+                "beam_numbers": [n for n in (_int(b, "ReferencedBeamNumber") for b in beams) if n is not None],
+                "fractions": sorted({n for n in (_int(b, "CurrentFractionNumber") for b in beams) if n is not None}),
+                "termination": sorted({_str(b, "TreatmentTerminationStatus") for b in beams} - {""}),
+                "delivery_types": sorted({_str(b, "TreatmentDeliveryType") for b in beams} - {""}),
+            }
+        )
     elif modality == "REG":
         items: list[dict[str, Any]] = []
         for reg in ds.get("RegistrationSequence", []) or []:
@@ -262,6 +282,23 @@ def _refs_for(ds: pydicom.Dataset, modality: str) -> dict[str, Any]:
                 {
                     "frame_of_reference_uid": _str(reg, "FrameOfReferenceUID"),
                     "matrices": matrices,
+                    "referenced_image_count": len(reg.get("ReferencedImageSequence", []) or []),
+                }
+            )
+        # DIR：每個來源（`SourceFrameOfReferenceUID`）一個 item，矩陣記 Post Deformation（形變之後的剛性部分）——
+        # 資料頁才知道它掛在哪一組 moving 影像上
+        for reg in ds.get("DeformableRegistrationSequence", []) or []:
+            post = reg.get("PostDeformationMatrixRegistrationSequence") or []
+            items.append(
+                {
+                    "frame_of_reference_uid": _str(reg, "SourceFrameOfReferenceUID"),
+                    "matrices": [
+                        {
+                            "type": _str(m, "FrameOfReferenceTransformationMatrixType"),
+                            "matrix_row_major": _floats(m.get("FrameOfReferenceTransformationMatrix")),
+                        }
+                        for m in post
+                    ],
                     "referenced_image_count": len(reg.get("ReferencedImageSequence", []) or []),
                 }
             )
@@ -355,6 +392,8 @@ def scan_tree(
                 continue
             # 這個欄位加進來之前快取的影像標頭沒有 TransferSyntax → 重讀一次（之後就有了）
             stale = cached.is_image and not cached.transfer_syntax_uid
+            # 照射記錄的參照是後來才讀的：之前快取的（沒有參照）重讀一次
+            stale = stale or (cached.modality == "RTRECORD" and "referenced_plan_sop_uids" not in cached.refs)
             if stat.st_mtime_ns == cached.mtime_ns and stat.st_size == cached.size and not stale:
                 out.append(cached)
                 continue

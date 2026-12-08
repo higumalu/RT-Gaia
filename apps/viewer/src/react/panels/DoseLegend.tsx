@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 
 import { doseColorFraction, doseDisplayOf, dosePlanName, getColormap, isodoseColor, levelKey, type DoseDisplay, type Layer } from '../../core';
 import { t } from '../../core/i18n';
-import { fmtLevelGy } from './doseLevels';
+import { doseUnitOf, fmtLevelGy } from './doseLevels';
 import type { ViewerPanelProps } from './types';
 
 const OPEN_KEY = 'rtgaia.dose.legend.open.v1';
@@ -53,16 +53,16 @@ export function hexOf(rgb: readonly [number, number, number]): string {
 }
 
 /** 圖例上的一條：顏色、文字（% 模式顯示 %，否則 Gy）、覆寫用的 key。 */
-export function legendEntries(d: DoseDisplay): { key: string; text: string; hex: string; custom: boolean }[] {
+export function legendEntries(d: DoseDisplay, unit = 'Gy'): { key: string; text: string; hex: string; custom: boolean }[] {
   return d.levelsGy.map((g) => {
     const key = levelKey(g);
-    const text = d.display === 'percent' && d.referenceGy > 0 ? `${+((g / d.referenceGy) * 100).toFixed(1)}%` : `${fmtLevelGy(g)} Gy`;
+    const text = d.display === 'percent' && d.referenceGy > 0 ? `${+((g / d.referenceGy) * 100).toFixed(1)}%` : `${fmtLevelGy(g)} ${unit}`;
     return { key, text, hex: hexOf(isodoseColor(d, g)), custom: d.levelColors[key] !== undefined };
   });
 }
 
 /** 色階條（CSS 漸層）：從下界到上界，差值的 0 在對應的位置；標籤 ＝ 下界、（0）、上界。 */
-export function colorBar(d: DoseDisplay): { gradient: string; labels: { pos: number; text: string }[] } {
+export function colorBar(d: DoseDisplay, unit = 'Gy'): { gradient: string; labels: { pos: number; text: string }[] } {
   const lut = getColormap(d.colormap);
   const stops: string[] = [];
   const N = 16;
@@ -75,7 +75,7 @@ export function colorBar(d: DoseDisplay): { gradient: string; labels: { pos: num
   const labels = [
     { pos: 0, text: fmtLevelGy(d.rangeLoGy) },
     ...(d.signed ? [{ pos: -d.rangeLoGy / (d.rangeHiGy - d.rangeLoGy), text: '0' }] : []),
-    { pos: 1, text: `${fmtLevelGy(d.rangeHiGy)} Gy` },
+    { pos: 1, text: `${fmtLevelGy(d.rangeHiGy)} ${unit}` },
   ];
   return { gradient: `linear-gradient(to right, ${stops.join(', ')})`, labels };
 }
@@ -111,12 +111,13 @@ export function DoseLegend({ api, viewportId }: ViewerPanelProps): React.JSX.Ele
       {open &&
         shown.map(({ layer, d }, i) => {
           const colors = (layer.params?.['level_colors'] as Record<string, string> | undefined) ?? {};
-          const entries = legendEntries(d);
+          const unit = doseUnitOf(layer);
+          const entries = legendEntries(d, unit);
           const anyCustom = entries.some((e) => e.custom);
           return (
             <div key={layer.layerId} className="dose-legend-group">
               {shown.length > 1 && <div className="dose-legend-title muted">{legendTitle(layer, i, shown.length)}</div>}
-              {d.colorwash && <ColorBar d={d} />}
+              {d.colorwash && <ColorBar d={d} unit={unit} />}
               {(d.isolines ? entries : []).map((e) => (
                 <label key={e.key} className="dose-legend-row" title={t('點色塊改這條線的顏色')}>
                   <span className="dose-legend-swatch" style={{ background: e.hex }} />
@@ -141,10 +142,10 @@ export function DoseLegend({ api, viewportId }: ViewerPanelProps): React.JSX.Ele
   );
 }
 
-function ColorBar({ d }: { d: DoseDisplay }): React.JSX.Element {
-  const bar = colorBar(d);
+function ColorBar({ d, unit }: { d: DoseDisplay; unit: string }): React.JSX.Element {
+  const bar = colorBar(d, unit);
   return (
-    <div className="dose-colorbar" title={t('colorwash 的色階：{lo} … {hi} Gy', { lo: fmtLevelGy(d.rangeLoGy), hi: fmtLevelGy(d.rangeHiGy) })}>
+    <div className="dose-colorbar" title={t('colorwash 的色階：{lo} … {hi} {unit}', { lo: fmtLevelGy(d.rangeLoGy), hi: fmtLevelGy(d.rangeHiGy), unit })}>
       <div className="dose-colorbar-bar" style={{ background: bar.gradient }} />
       <div className="dose-colorbar-labels">
         {bar.labels.map((l) => (

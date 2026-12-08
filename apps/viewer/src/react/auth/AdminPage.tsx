@@ -12,10 +12,17 @@ import { NodesTab } from '../dimse/NodesTab';
 import { ServiceTab } from '../dimse/ServiceTab';
 import { StorageSection } from '../storage/StorageSection';
 import { PluginsTab } from '../plugins/PluginsTab';
+import { AgentSettingsTab } from '../agent/AgentSettingsTab';
+import { BeamDataTab } from '../dosecalc/BeamDataTab';
+import { BeamModelTab } from '../dosecalc/BeamModelTab';
+import { CtCalibrationTab } from '../dosecalc/CtCalibrationTab';
+import { SupportDevicesTab } from '../dosecalc/SupportDevicesTab';
+import { KbpTab } from '../modules/planning/KbpTab';
 import { BrandMenu } from '../components/AppNav';
 import { adminTabFromHash, navigate, useHash, type AdminTab } from '../hooks/useHashRoute';
 import { authApi, formProblems, generateTempPassword, MIN_PASSWORD_LENGTH, passwordProblems, roleLabel, type Principal, type Role } from './authApi';
 import { formatDate, formatDateTime, joinClauses, msg, t } from '../../core/i18n';
+import { promptDialog } from '../components/confirmDialog';
 
 interface UserRow {
   user_id: string;
@@ -64,7 +71,7 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 
 const ROLES: Role[] = ['viewer', 'contourer', 'approver', 'admin'];
 
-const TAB_LABEL: Record<AdminTab, string> = { users: msg('使用者'), audit: msg('稽核'), nodes: msg('DICOM 節點'), service: msg('服務設定'), plugins: 'Plugins' };
+const TAB_LABEL: Record<AdminTab, string> = { users: msg('使用者'), audit: msg('稽核'), nodes: msg('DICOM 節點'), service: msg('服務設定'), plugins: 'Plugins', agent: 'Agent', ctcal: msg('CT 校正曲線'), devices: msg('床板與固定裝置'), beamdata: msg('射束資料'), beammodel: msg('射束模型'), kbp: msg('知識導向模型') };
 
 export function AdminPage(props: { user: Principal | null }): React.JSX.Element {
   // 2026-09-15：分頁由 `#/admin/<tab>` 決定（全站導覽 `AppNav` 直接切）
@@ -88,6 +95,18 @@ export function AdminPage(props: { user: Principal | null }): React.JSX.Element 
             <NodesTab onOpenService={() => setTab('service')} />
           ) : tab === 'plugins' ? (
             <PluginsTab />
+          ) : tab === 'agent' ? (
+            <AgentSettingsTab />
+          ) : tab === 'ctcal' ? (
+            <CtCalibrationTab />
+          ) : tab === 'devices' ? (
+            <SupportDevicesTab />
+          ) : tab === 'beamdata' ? (
+            <BeamDataTab />
+          ) : tab === 'beammodel' ? (
+            <BeamModelTab />
+          ) : tab === 'kbp' ? (
+            <KbpTab />
           ) : (
             <>
               <ServiceTab />
@@ -152,7 +171,7 @@ function UsersTab(props: { me: Principal | null }): React.JSX.Element {
   };
   const resetPassword = async (u: UserRow): Promise<void> => {
     // 留空 ＝ 產生臨時密碼（只顯示這一次）；兩種都會要求對方下次登入改密碼、舊登入立刻失效
-    const typed = window.prompt(t('為 {username} 設定新密碼（至少 {minLength} 個字元；留空＝自動產生臨時密碼）。對方的登入會立刻失效，下次登入須改密碼。', { username: u.username, minLength }));
+    const typed = await promptDialog(t('為 {username} 設定新密碼（至少 {minLength} 個字元；留空＝自動產生臨時密碼）。對方的登入會立刻失效，下次登入須改密碼。', { username: u.username, minLength }), { password: true, okLabel: t('重設密碼') });
     if (typed === null) return;
     const pw = typed || generateTempPassword();
     const bad = passwordProblems(pw, u.username, minLength);
@@ -294,7 +313,7 @@ function UsersTab(props: { me: Principal | null }): React.JSX.Element {
                     </select>
                   </td>
                   <td>
-                    {u.disabled ? t('停用') : locked(u) ? t('鎖定中') : t('正常')}
+                    {u.disabled ? t('已停用') : locked(u) ? t('鎖定中') : t('正常')}
                     {u.must_change_password && <span className="muted">{t('（待改密碼）')}</span>}
                   </td>
                   <td className="muted">{u.last_login_at ? formatDateTime(u.last_login_at) : '—'}</td>

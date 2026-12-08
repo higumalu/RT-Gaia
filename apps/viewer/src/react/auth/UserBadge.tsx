@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { navigate } from '../hooks/useHashRoute';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
+import { AgentTokensDialog } from '../agent/AgentTokensDialog';
 import { authApi, roleLabel, type Principal } from './authApi';
 import { t } from '../../core/i18n';
 
@@ -11,15 +12,16 @@ export function UserBadge(props: {
   user: Principal | null;
   onLoggedOut: () => void;
   /** 回 false 就不登出（有未提交編輯等）。檢視器頁傳 `confirmLeave('登出')`；資料頁不需要。 */
-  beforeLogout?: () => boolean;
+  beforeLogout?: () => Promise<boolean>;
   /** 自己改完密碼後的新身分（`must_change_password` 清掉）。 */
   onUserChanged?: (user: Principal) => void;
 }): React.JSX.Element | null {
   const [changing, setChanging] = useState(false);
+  const [tokens, setTokens] = useState(false);
   const user = props.user;
   if (user === null || user.source === 'stub') return null;
   const logout = async (): Promise<void> => {
-    if (props.beforeLogout && !props.beforeLogout()) return;
+    if (props.beforeLogout && !(await props.beforeLogout())) return;
     try {
       await authApi.logout();
     } finally {
@@ -34,9 +36,13 @@ export function UserBadge(props: {
       <button type="button" onClick={() => setChanging(true)} title={t('修改自己的密碼')}>
         {t('改密碼')}
       </button>
+      <button type="button" onClick={() => setTokens(true)} title={t('給外部 agent（Claude Code、hermes…）用的金鑰')}>
+        {t('Agent 金鑰')}
+      </button>
       <button type="button" onClick={() => void logout()}>
         {t('登出')}
       </button>
+      {tokens && <AgentTokensDialog role={user.role} onClose={() => setTokens(false)} />}
       {changing && (
         <ChangePasswordDialog
           user={user}

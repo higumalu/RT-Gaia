@@ -23,6 +23,7 @@ SCANNED = [
     ROOT / "packages/rtgaia-core/src",
     ROOT / "packages/rtgaia-server/src",
     ROOT / "packages/rtgaia-geom/src",
+    ROOT / "packages/rtgaia-dosecalc/src",
 ]
 CJK = re.compile(r"[㐀-鿿＀-￯　-〿]")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -56,6 +57,16 @@ def backend_templates() -> dict[str, str]:
                     for kw in n.keywords:
                         if kw.arg in ("description", "title", "summary"):
                             standalone.add(id(kw.value))
+                # 正規表示式的樣式（比對使用者寫的字，例：概述裡的部位）不是介面文字
+                if (
+                    isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "compile"
+                    and isinstance(n.func.value, ast.Name)
+                    and n.func.value.id == "re"
+                    and n.args
+                ):
+                    standalone.add(id(n.args[0]))
                 # 命令列說明（argparse `help=`）是 CLI 文件，不是介面文字
                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "add_argument":
                     for kw in n.keywords:
@@ -232,3 +243,25 @@ def test_command_line_and_log_text_is_english() -> None:
                 ):
                     found.append(f"{path.relative_to(ROOT)}:{node.lineno}")
     assert found == []
+
+
+def test_specific_templates_win_over_generic_ones() -> None:
+    """固定文字多的模板先比：以前照正規式的長度排（佔位符的名字也算），泛用的 `{name}：{why}` 先比中
+    「停在搜尋範圍邊上：…」，英文介面留下一行中文。"""
+    assert (
+        translate("停在搜尋範圍邊上：extra_focal.sigma_mm", "en")
+        == "At the edge of the search range: extra_focal.sigma_mm"
+    )
+
+
+def test_job_error_prefixes_are_kept_and_the_sentence_translated() -> None:
+    """job 失敗原因是 `f"{type(exc).__name__}: {exc}"`，plugin 的還多一層錯誤碼：前綴（類名、錯誤碼）照留、後面那句翻。
+    以前整句比不到，英文介面顯示中文。翻不到的保持原樣。"""
+    assert translate("PluginError: PL-DOWN: plugin 併發已滿（429）", "en") == (
+        "PluginError: PL-DOWN: The plugin is at its concurrency limit (429)"
+    )
+    assert translate("RuntimeError: C-FIND 失敗：對方回 0xA900（查詢條件不符合資訊模型）", "en") == (
+        "RuntimeError: C-FIND failed: the node returned 0xA900 (the identifier does not match the information model)"
+    )
+    assert translate("KeyError: 不在字典裡的一句話", "en") == "KeyError: 不在字典裡的一句話"
+    assert translate("PluginError: PL-DOWN: plugin 併發已滿（429）", "zh-TW").endswith("（429）")

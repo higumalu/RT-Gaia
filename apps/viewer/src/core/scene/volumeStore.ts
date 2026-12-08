@@ -173,7 +173,11 @@ export class VolumeStore {
   }
 
   putMask(entry: MaskEntry): void {
-    this.masks.set(VolumeStore.maskKey(entry.structureId, entry.frameIndex), entry);
+    const key = VolumeStore.maskKey(entry.structureId, entry.frameIndex);
+    // 換掉整個 mask（重新抓、別人改了推過來）時修訂號也往上加：工具靠它判斷「結構被別的東西改過」，回到 0 會跟舊值撞號
+    const previous = this.masks.get(key);
+    const revision = previous === undefined ? entry.revision : Math.max(entry.revision, previous.revision + 1);
+    this.masks.set(key, revision === entry.revision ? entry : { ...entry, revision });
   }
 
   /**

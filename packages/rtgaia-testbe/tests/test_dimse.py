@@ -23,11 +23,15 @@ def _free_port() -> int:
 
 
 class FakeNode:
-    """對方的 PACS／TPS：Verification、Storage SCP、Study Root C-FIND／C-GET／C-MOVE（答庫裡的檔）。"""
+    """對方的 PACS／TPS：Verification、Storage SCP、Study Root C-FIND／C-GET／C-MOVE、Patient Root C-FIND
+    （答庫裡的檔）。
+
+    PatientID 查 `REFUSE` → C-FIND 回 0xA900；不認得的 move destination → 0xA801（pynetdicom 的行為）。"""
 
     def __init__(self, files: list[Path], out_dir: Path) -> None:
         from pynetdicom import AE, AllStoragePresentationContexts, evt
         from pynetdicom.sop_class import (
+            PatientRootQueryRetrieveInformationModelFind,
             StudyRootQueryRetrieveInformationModelFind,
             StudyRootQueryRetrieveInformationModelGet,
             StudyRootQueryRetrieveInformationModelMove,
@@ -42,12 +46,14 @@ class FakeNode:
         self.ae_title = "FAKEPACS"
         self.received: list[str] = []
         self.move_targets: list[str] = []
+        self.retrieve_identifiers: list[Dataset] = []
         ae = AE(ae_title=self.ae_title)
         # C-GET 的提供者要接受 storage context 的 SCP／SCU 角色協商，才會把 C-STORE 反送回請求端
         for cx in AllStoragePresentationContexts:
             ae.add_supported_context(cx.abstract_syntax, scu_role=True, scp_role=True)
         ae.add_supported_context(Verification)
         ae.add_supported_context(StudyRootQueryRetrieveInformationModelFind)
+        ae.add_supported_context(PatientRootQueryRetrieveInformationModelFind)
         ae.add_supported_context(StudyRootQueryRetrieveInformationModelGet)
         ae.add_supported_context(StudyRootQueryRetrieveInformationModelMove)
         # C-MOVE 時對方（這裡）要主動連我方 SCP 送 C-STORE：requested contexts 上限 128，用 curated 的那份
@@ -99,6 +105,9 @@ class FakeNode:
     def _find(self, event):  # type: ignore[no-untyped-def]
         identifier = event.identifier
         level = str(identifier.QueryRetrieveLevel)
+        if identifier.get("PatientID") == "REFUSE":
+            yield 0xA900, None
+            return
         seen: set[str] = set()
         for ds in self.datasets:
             # 真的 PACS 會停在 C-CANCEL；探測的 StudyInstanceUID 不會命中
@@ -139,6 +148,7 @@ class FakeNode:
         yield 0x0000, None
 
     def _get(self, event):  # type: ignore[no-untyped-def]
+        self.retrieve_identifiers.append(event.identifier)
         matches = self._matches(event.identifier)
         yield len(matches)
         for ds in matches:
@@ -148,7 +158,8 @@ class FakeNode:
         # 對方要把資料送到 move destination：我們知道我方 SCP 在哪（測試裡由 route_move 設定）
         dest = event.move_destination
         self.move_targets.append(str(dest).strip())
-        addr, port = self.destinations[str(dest).strip()]
+        self.retrieve_identifiers.append(event.identifier)
+        addr, port = self.destinations.get(str(dest).strip(), (None, None))  # 不認得 → 0xA801
         matches = self._matches(event.identifier)
         yield addr, port
         yield len(matches)
@@ -289,10 +300,19 @@ def test_receive_via_scp_imports_and_retrieve_get_and_move(
         # 2) C-GET：向對方拉 RTSTRUCT 序列 → 就地匯入
         node = s._post("/api/v1/dimse/nodes", {"ae_title": fake.ae_title, "host": "127.0.0.1", "port": fake.port})
         job = s._post(
-            f"/api/v1/dimse/nodes/{node['node_id']}/retrieve", {"series_uids": [synth.plan_rs_uid], "method": "get"}
+            f"/api/v1/dimse/nodes/{node['node_id']}/retrieve",
+            {
+                "series_uids": [synth.plan_rs_uid],
+                "series_study_uids": {synth.plan_rs_uid: synth.plan_ct.study_uid},
+                "method": "get",
+            },
         )
         done = _wait_job(s, job["job_id"])
         assert done["status"] == "done" and done["method"] == "get" and done["received"] == 1
+        assert done["statuses"] == ["0x0000"] and done["error"] is None
+        # SERIES 層的 identifier 帶上層的 StudyInstanceUID（Study Root 的 unique key 階層）
+        ident = fake.retrieve_identifiers[-1]
+        assert ident.QueryRetrieveLevel == "SERIES" and ident.StudyInstanceUID == synth.plan_ct.study_uid
         assert done["import"]["counts"]["accepted"] == 1
         rt = s.catalog_rt(synth.plan_ct.series_uid)
         assert [r["kind"] for r in rt] == ["rtstruct"]
@@ -321,3 +341,25 @@ def test_receive_via_scp_imports_and_retrieve_get_and_move(
         assert s.catalog_patients()["items"][0]["series_count"] == 8
         with pytest.raises(RuntimeError, match="422"):
             s._post(f"/api/v1/dimse/nodes/{node['node_id']}/retrieve", {"method": "move"})
+
+
+def test_find_and_retrieve_report_the_nodes_failure_status(fake: FakeNode, synth: SynthCase, tmp_path: Path,
+                                                           monkeypatch) -> None:  # type: ignore[no-untyped-def]  # fmt: skip
+    """對方回失敗狀態要看得見：C-FIND 失敗是 502（以前當成 0 筆），C-MOVE 被拒是 job 失敗（以前顯示完成 0 筆）。
+    PATIENT 層查詢走 Patient Root（Study Root 沒有 PATIENT 層）。"""
+    monkeypatch.setenv("RTGAIA_DATA_DIR", str(tmp_path / "data"))
+    with Session(library_root=str(synth.root), user="admin") as s:
+        node = s._post(
+            "/api/v1/dimse/nodes",
+            {"ae_title": fake.ae_title, "host": "127.0.0.1", "port": fake.port, "move_destination_aet": "NOWHERE"},
+        )
+        nid = node["node_id"]
+        with pytest.raises(RuntimeError, match="502.*FIND_FAILED.*0xA900"):
+            s._post(f"/api/v1/dimse/nodes/{nid}/find", {"level": "study", "query": {"PatientID": "REFUSE"}})
+        patients = s._post(f"/api/v1/dimse/nodes/{nid}/find", {"level": "patient", "query": {"PatientID": "SYNTH*"}})
+        assert [r["PatientID"] for r in patients["rows"]] == [fake.datasets[0].PatientID]
+        body = {"study_uids": [synth.plan_ct.study_uid], "method": "move"}
+        job = s._post(f"/api/v1/dimse/nodes/{nid}/retrieve", body)
+        done = _wait_job(s, job["job_id"])
+        assert done["status"] == "failed" and "0xA801" in done["error"] and "move destination" in done["error"]
+        assert done["statuses"] == ["0xA801"] and done["completed"] == 0 and fake.move_targets == ["NOWHERE"]

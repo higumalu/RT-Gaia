@@ -3,7 +3,7 @@
  * 結果進暫存集後由 `layer.add` 推送出現在畫面上；這裡只顯示摘要。
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ViewerPanelProps } from '../panels/types';
 import type { PluginInfo } from './catalog';
@@ -39,6 +39,9 @@ export function DeclarativePanel({ api, plugin }: ViewerPanelProps & { plugin: P
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // 輪詢不跟著 api.commands 重開（它常重建）
+  const commandsRef = useRef(api.commands);
+  commandsRef.current = api.commands;
   useEffect(() => {
     if (!jobId) return;
     let stop = false;
@@ -48,7 +51,7 @@ export function DeclarativePanel({ api, plugin }: ViewerPanelProps & { plugin: P
         if (stop) return;
         setJob(j);
         if (j.status === 'done' || j.status === 'failed') {
-          if (j.status === 'done') void api.commands.refreshStructureSets().then(() => api.commands.refreshStructures());
+          if (j.status === 'done') void commandsRef.current.refreshStructureSets().then(() => commandsRef.current.refreshStructures());
           return;
         }
       } catch (e) {
@@ -61,7 +64,7 @@ export function DeclarativePanel({ api, plugin }: ViewerPanelProps & { plugin: P
     return () => {
       stop = true;
     };
-  }, [jobId, api.http, api.commands]);
+  }, [jobId, api.http]);
 
   const set = (f: Field, value: string | boolean | string[]): void => {
     if (typeof value === 'string') setRaw((r) => ({ ...r, [f.name]: value }));

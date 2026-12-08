@@ -259,8 +259,10 @@ def run_check(
     quota_bytes: int = 2 * 1024**3,
     params: dict[str, Any] | None = None,
     image: tuple[np.ndarray, Grid] | None = None,
+    results_required: bool = True,
 ) -> CheckReport:
-    """`image`：用真實 CT 取代合成假體（(k, j, i) 體積 ＋ Grid；`load_image_nifti()` 可從 NIfTI 讀）。"""
+    """`image`：用真實 CT 取代合成假體（(k, j, i) 體積 ＋ Grid；`load_image_nifti()` 可從 NIfTI 讀）。
+    `results_required=False`：plugin 不交 ImportBundle（例：結果由它的介面直接寫進結構的互動式工具）。"""
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     plugin = httpx.Client(base_url=endpoint.rstrip("/"), headers=headers, timeout=60.0)
     report = CheckReport()
@@ -370,7 +372,7 @@ def run_check(
         report.step(
             "progress: at least one report", len(report.progress) > 0 or poll, f"{len(report.progress)} received"
         )
-        if not report.accepted and not report.rejected:
+        if results_required and not report.accepted and not report.rejected:
             report.step("results: at least one bundle", False)
 
         # 6. ui
@@ -413,6 +415,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Use this NIfTI file (.nii or .nii.gz) as the input CT instead of the synthetic phantom",
     )
+    p.add_argument(
+        "--no-results",
+        action="store_true",
+        help="The plugin delivers no ImportBundle (an interactive tool whose UI writes the results itself)",
+    )
     args = p.parse_args(argv)
     image = load_image_nifti(args.image) if args.image else None
     report = run_check(
@@ -422,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout_s=args.timeout,
         params=json.loads(args.params),
         image=image,
+        results_required=not args.no_results,
     )
     print(report.render())
     print("PASS" if report.ok else "FAIL")

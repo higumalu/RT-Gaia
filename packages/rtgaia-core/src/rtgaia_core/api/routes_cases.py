@@ -94,6 +94,20 @@ async def worklist(app: AppState = Depends(state)) -> list[dict[str, Any]]:
                     "study_description": row.get("study_description", ""),
                 },
             )
+    # Agent 在這個病例做過幾次、有沒有正在跑的（工作清單上的「Agent」徽章：讓人知道這個病例 Agent 動過）
+    try:
+        from .routes_agent import settle_stale
+
+        for run in await (await app.agent_store_async()).runs(limit=500):
+            if run.case_id not in entries:
+                continue
+            run = await settle_stale(app, run)
+            entry = entries[run.case_id]
+            entry["agent_runs"] = entry.get("agent_runs", 0) + 1
+            if run.status in ("running", "paused"):
+                entry["agent_running"] = entry.get("agent_running", 0) + 1
+    except Exception:  # noqa: BLE001 - 讀不到 agent 紀錄不影響工作清單
+        pass
     return sorted(entries.values(), key=lambda e: str(e.get("updated_at") or ""), reverse=True)
 
 

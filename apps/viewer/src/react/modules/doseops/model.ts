@@ -6,6 +6,7 @@
  */
 
 import { joinClauses, msg, t } from '../../../core/i18n';
+import type { GammaStats } from './gammaModel';
 
 export type DoseOp = 'add' | 'sub' | 'mul' | 'div';
 
@@ -36,6 +37,8 @@ export interface DoseOpSource {
   readonly eligible: boolean;
   readonly problems: readonly string[];
   readonly notes: readonly string[];
+  /** 不能做 γ 比較的原因（空 ＝ 可以；射束劑量可以，差值不行）。 */
+  readonly gamma_problems?: readonly string[];
 }
 
 export interface DoseOpSummary {
@@ -62,7 +65,15 @@ export interface DoseOpResult {
   readonly sources: readonly { series_id: string; label: string; sop_instance_uid: string }[];
   readonly plan_sop_uids: readonly string[];
   readonly registration_sop_uids: readonly string[];
+  /** 存成 RTDOSE 的 SpatialTransformOfDose：搬過空間（剛性／形變）的劑量要參照用到的配準。 */
+  readonly spatial_transform?: 'NONE' | 'RIGID' | 'NON_RIGID';
+  readonly spatial_registrations?: readonly { sop_instance_uid: string | null; reg_id: string | null; label: string }[];
   readonly layer_id?: string;
+  /** `gamma` ＝ γ 比較的結果、`uncertainty` ＝ 劑量計算的統計不確定度（都不是劑量：不能運算、不畫 DVH、不存成 RTDOSE）。 */
+  readonly quantity?: 'dose' | 'gamma' | 'uncertainty' | 'displacement' | 'letd';
+  /** 配準的顯示圖：`magnitude`（|u|，mm）或 `jacobian`（無單位）。 */
+  readonly field?: 'magnitude' | 'jacobian';
+  readonly gamma?: GammaStats;
 }
 
 /**
@@ -111,7 +122,7 @@ export function opSymbol(op: DoseOp): string {
 /** 下拉選單一列：「plan_0 · Dmax 22.17 Gy · 10 次」；不能用的加原因。 */
 export function sourceOptionText(s: DoseOpSource): string {
   const parts = [s.label];
-  if (typeof s.max_gy === 'number') parts.push(typeof s.min_gy === 'number' && s.min_gy < 0 ? t('{min} … {max} Gy', { min: s.min_gy.toFixed(2), max: s.max_gy.toFixed(2) }) : `Dmax ${s.max_gy.toFixed(2)} Gy`);
+  if (typeof s.max_gy === 'number') parts.push(doseRangeText(s.min_gy ?? 0, s.max_gy, typeof s.min_gy === 'number' && s.min_gy < 0, s.dose_type));
   if (s.fractions_planned) parts.push(t('{n} 次', { n: s.fractions_planned }));
   if (s.derived) parts.push(t('暫存結果'));
   return parts.join(' · ');
@@ -138,11 +149,22 @@ export function formProblem(a: DoseOpSource | undefined, op: DoseOp, b: DoseOpSo
   return parseK(kText)[1];
 }
 
-/** 一行摘要：「−2.24 … 20.00 Gy · 平均 3.10 Gy · 有資料 87%」。 */
-export function summaryText(r: Pick<DoseOpResult, 'summary' | 'signed'>): string {
+/** 劑量的範圍：有正負（差值）寫「最小 … 最大」，否則「Dmax …」；質子乘了 RBE 的劑量（DoseType EFFECTIVE）單位是 Gy(RBE)。 */
+export function doseRangeText(min: number, max: number, signed: boolean, doseType?: string | null): string {
+  const unit = doseType === 'EFFECTIVE' ? 'Gy(RBE)' : 'Gy';
+  return signed ? t('{min} … {max} {unit}', { min: min.toFixed(2), max: max.toFixed(2), unit }) : `Dmax ${max.toFixed(2)} ${unit}`;
+}
+
+/** 一行摘要：「−2.24 … 20.00 Gy · 平均 3.10 Gy · 有資料 87%」（質子 Gy(RBE)）。 */
+export function summaryText(r: Pick<DoseOpResult, 'summary' | 'signed' | 'quantity' | 'field'> & { readonly dose_type?: string | null }): string {
   const s = r.summary;
-  const parts = [r.signed ? t('{min} … {max} Gy', { min: s.min_gy.toFixed(2), max: s.max_gy.toFixed(2) }) : `Dmax ${s.max_gy.toFixed(2)} Gy`];
-  if (s.mean_gy !== null) parts.push(t('平均 {mean} Gy', { mean: s.mean_gy.toFixed(2) }));
+  if (r.quantity === 'displacement' && r.field === 'jacobian') return t('Jacobian：最小 {min}、最大 {max}', { min: s.min_gy.toFixed(2), max: s.max_gy.toFixed(2) });
+  if (r.quantity === 'uncertainty') return t('統計不確定度 1σ：最大 {max}%、平均 {mean}%', { max: s.max_gy.toFixed(1), mean: (s.mean_gy ?? 0).toFixed(1) });
+  if (r.quantity === 'displacement') return t('形變配準的位移：最大 {max} mm、平均 {mean} mm', { max: s.max_gy.toFixed(1), mean: (s.mean_gy ?? 0).toFixed(1) });
+  if (r.quantity === 'letd') return t('LETd：最大 {max} keV/µm、平均 {mean} keV/µm', { max: s.max_gy.toFixed(1), mean: (s.mean_gy ?? 0).toFixed(1) });
+  const unit = r.dose_type === 'EFFECTIVE' ? 'Gy(RBE)' : 'Gy';
+  const parts = [doseRangeText(s.min_gy, s.max_gy, r.signed, r.dose_type)];
+  if (s.mean_gy !== null) parts.push(t('平均 {mean} {unit}', { mean: s.mean_gy.toFixed(2), unit }));
   if (s.covered_fraction < 0.999) parts.push(t('有資料 {pct}%', { pct: (s.covered_fraction * 100).toFixed(0) }));
   return parts.join(' · ');
 }
@@ -177,8 +199,8 @@ export const REGISTRATION_LABEL: Record<string, string> = {
 /** 一個劑量可以套用的轉換（`GET …/dose-ops/transforms`）。 */
 export interface DoseTransform {
   readonly transform_id: string;
-  /** `REG` ＝ 病例裡的 REG 物件；`current` ＝ 目前畫面的對位（含手動微調）。 */
-  readonly kind: 'REG' | 'current';
+  /** `REG` ＝ 病例裡的 REG 物件；`current` ＝ 目前畫面的對位（含手動微調）；`DIR` ＝ 病例裡的形變配準（劑量照形變搬到另一個解剖）。 */
+  readonly kind: 'REG' | 'current' | 'DIR';
   readonly reg_id: string | null;
   readonly sop_instance_uid: string | null;
   readonly series_date: string | null;
@@ -195,6 +217,7 @@ export interface DoseTransform {
 /** 下拉選單一列：「REG 2026-06-17 → CT 2026-06-12（主要）」「目前的對位 → CT …」。 */
 export function transformText(x: DoseTransform): string {
   if (x.kind === 'current') return t('目前的對位 → {target}', { target: x.target_label });
+  if (x.kind === 'DIR') return t('形變配準 {name} → {target}', { name: x.label, target: x.target_label });
   const date = x.series_date && x.series_date.length >= 8 ? `${x.series_date.slice(0, 4)}-${x.series_date.slice(4, 6)}-${x.series_date.slice(6, 8)}` : '';
   const name = [t('REG'), date, x.label].filter(Boolean).join(' ');
   return `${name} → ${x.target_label}${x.inverse ? t('（反向）') : ''}`;

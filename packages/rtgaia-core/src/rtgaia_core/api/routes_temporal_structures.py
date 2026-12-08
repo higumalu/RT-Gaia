@@ -88,6 +88,7 @@ def _new_state(
     kind: str,
     interpreted_type: str | None,
     tg263_code: str | None,
+    density_override: dict[str, Any] | None = None,
 ) -> StructureState:
     """新的一個結構狀態（某一幀或靜態），內容 ＝ `volume`（mask 網格上的稠密陣列），第一版記來源。"""
     from rtgaia_geom import crop_to_bbox
@@ -113,6 +114,7 @@ def _new_state(
         status="under_review",
         tg263_code=tg263_code,
         interpreted_type=interpreted_type,
+        density_override=density_override,
         default_visible=True,
         temporal_group_id=temporal_group_id,
         frame_index=frame_index,
@@ -192,6 +194,7 @@ async def merge_frames(study_id: str, request: Request, app: AppState = Depends(
             kind="merge",
             interpreted_type=src.interpreted_type,
             tg263_code=src.tg263_code,
+            density_override=src.density_override,
         )
         session.structures[st.key] = st
     session.case.touch()
@@ -277,6 +280,7 @@ async def propagate_frames(structure_id: str, request: Request, app: AppState = 
             kind="copy",
             interpreted_type=src.interpreted_type,
             tg263_code=src.tg263_code,
+            density_override=src.density_override,
         )
         session.structures[st.key] = st
         added.append(f)

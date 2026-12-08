@@ -47,11 +47,13 @@ import { joinList, t } from '../../core/i18n';
 import { prefStorage } from '../prefs/prefs';
 import { saveIsodoseDefault } from '../prefs/isodoseDefault';
 import { fmtLevelGy, isodoseLevelsText, isodoseSourceLabel, percentsOf } from './doseLevels';
+import { confirmDialog, promptDialog } from '../components/confirmDialog';
+import { trashDays } from '../retention/policy';
 
 export function DataPanel({ api }: ViewerPanelProps): React.JSX.Element {
   // 卸載結果提示；hooks 一律放函式頂端
   const [dropped, setDropped] = useState<string | null>(null);
-  const hiddenCount = api.state.layers.filter((l) => !l.visible && (l.kind === 'image' || l.kind === 'dose' || l.kind === 'mask')).length;
+  const hiddenCount = api.state.layers.filter((l) => !l.visible && (l.kind === 'image' || l.kind === 'dose' || l.kind === 'gamma' || l.kind === 'uncertainty' || l.kind === 'displacement' || l.kind === 'letd' || l.kind === 'mask')).length;
   const groups = groupLayersByFrame(api.state.layers, api.state.frameGroups);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   // 「合併到我的…」對話框（來源集 ＋ 預選的結構）
@@ -152,6 +154,7 @@ function FrameGroupSection(props: {
       bodyLike: isBodyLikeStructure({ name: meta?.name ?? layer.label, interpretedType: meta?.interpretedType ?? null }),
       frameNote: frameNoteOf(layer, api.state.temporal),
       editors: editors.get(layer.contentRef) ?? [],
+      agent: meta?.agent ?? null,
     };
   });
   // 這一組（FoR）底下的結構集 —— 多套 RTSTRUCT 掛同一組影像時，結構清單以它分層
@@ -277,26 +280,30 @@ function FrameGroupSection(props: {
                         onEditSet: (set: StructureSetInfo) => setSetDialog({ set }),
                         onDeleteSet: (set: StructureSetInfo, rows: readonly StructureRow[]) => {
                           const text = deleteConfirmText(set, rows.map((r) => ({ name: r.layer.label, status: r.status })));
-                          if (!window.confirm(text)) return;
-                          void api.http
-                            .deleteJson(`${setsBase}/${encodeURIComponent(set.structureSetId)}`)
-                            .then(() => {
-                              if (api.state.activeStructureId && rows.some((r) => r.layer.contentRef === api.state.activeStructureId)) {
-                                api.commands.setActiveStructure(null);
-                              }
-                            })
-                            .then(refreshSets)
-                            .catch(fail);
+                          void confirmDialog(text, { okLabel: t('刪除'), danger: true }).then((ok) => {
+                            if (!ok) return;
+                            void api.http
+                              .deleteJson(`${setsBase}/${encodeURIComponent(set.structureSetId)}`)
+                              .then(() => {
+                                if (api.state.activeStructureId && rows.some((r) => r.layer.contentRef === api.state.activeStructureId)) {
+                                  api.commands.setActiveStructure(null);
+                                }
+                              })
+                              .then(refreshSets)
+                              .catch(fail);
+                          });
                         },
                         onDelete: (structureId: string, label: string) => {
-                          if (!window.confirm(t('刪除結構「{label}」？會先放進暫存區，14 天內可以救回；已簽核的會進封存區（管理者可見）。', { label }))) return;
-                          void api.http
-                            .deleteJson(`/structures/${encodeURIComponent(structureId)}`)
-                            .then(() => {
-                              if (api.state.activeStructureId === structureId) api.commands.setActiveStructure(null);
-                            })
-                            .then(refreshSets)
-                            .catch(fail);
+                          void confirmDialog(t('刪除結構「{label}」？會先放進暫存區，{days} 天內可以救回；已簽核的會進封存區（管理者可見）。', { label, days: trashDays() }), { okLabel: t('刪除'), danger: true }).then((ok) => {
+                            if (!ok) return;
+                            void api.http
+                              .deleteJson(`/structures/${encodeURIComponent(structureId)}`)
+                              .then(() => {
+                                if (api.state.activeStructureId === structureId) api.commands.setActiveStructure(null);
+                              })
+                              .then(refreshSets)
+                              .catch(fail);
+                          });
                         },
                         onMoveActiveHere: (set: StructureSetInfo, structureId: string) => {
                           void api.http
@@ -430,15 +437,16 @@ function ImageRow({ layer, api, name }: { layer: Layer; api: ViewerPanelProps['a
         <button
           type="button"
           className="mini"
-          title={t('把目前的 W/L 存成自訂預設集（存在這個瀏覽器）')}
+          title={t('把目前的 W/L 存成自訂預設集（跟著帳號；沒有帳號時存在這個瀏覽器）')}
           aria-label={t('存成自訂 W/L 預設集')}
           onClick={() => {
             if (!wl) return;
-            const name = window.prompt(t('預設集名稱（W {width}／L {center}）', { width: toDisplayValue(wl.width, vs), center: toDisplayValue(wl.center, vs) }), '');
-            if (name === null) return;
-            const r = addUserPreset(userPresets, name, wl);
-            if ('error' in r) api.commands.setError(r.error);
-            else saveUserPresets(r.presets);
+            void promptDialog(t('預設集名稱（W {width}／L {center}）', { width: toDisplayValue(wl.width, vs), center: toDisplayValue(wl.center, vs) }), { okLabel: t('儲存') }).then((name) => {
+              if (name === null) return;
+              const r = addUserPreset(userPresets, name, wl);
+              if ('error' in r) api.commands.setError(r.error);
+              else saveUserPresets(r.presets);
+            });
           }}
         >
           {t('＋')}
@@ -670,6 +678,12 @@ export function DoseRow({ layer, api }: { layer: Layer; api: ViewerPanelProps['a
         <input type="checkbox" checked={d.isolines} onChange={(e) => set({ isolines: e.target.checked })} />
         {t('等劑量線')}
       </label>
+      {typeof params['air_ref'] === 'string' && (
+        <label title={t('計算的結果在空氣裡（密度 < 0.02 g/cm³）預設不顯示：那是空氣自己的劑量、統計雜訊也大。勾了只多畫 colorwash（同一個色階），不進 DVH、運算與匯出的 RTDOSE')}>
+          <input type="checkbox" checked={params['show_air'] === true} onChange={(e) => set({ show_air: e.target.checked })} data-field="dose-show-air" />
+          {t('空氣裡也顯示')}
+        </label>
+      )}
       {!d.signed && (
       <>
       <label>

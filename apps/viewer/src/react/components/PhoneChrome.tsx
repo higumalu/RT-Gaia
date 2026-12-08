@@ -27,27 +27,30 @@ import { REVIEW_MODE } from '../modules/review/mode';
 import { DVH_MODE } from '../modules/dvh/mode';
 import { DVH_CHART_PANEL_ID } from '../modules/dvh/model';
 import { PLAN_MODE } from '../modules/plan/mode';
+import { AGENT_MODE } from '../agent/mode';
+import { usePlans } from '../modules/plan/usePlans';
 import { msg, t } from '../../core/i18n';
 import { navigate } from '../hooks/useHashRoute';
 
 export const PHONE_CELL_ID = 'phone';
 
-type Tab = 'data' | 'roi' | 'review' | 'dvh' | 'plan' | 'more';
+type Tab = 'data' | 'roi' | 'review' | 'dvh' | 'plan' | 'agent' | 'more';
 
-const TAB_MODE: Partial<Record<Tab, string>> = { roi: ROI_MODE, review: REVIEW_MODE, dvh: DVH_MODE, plan: PLAN_MODE };
-const TAB_LABEL: Record<Tab, string> = { data: msg('資料'), roi: msg('ROI'), review: msg('簽核'), dvh: 'DVH', plan: msg('計畫'), more: msg('更多') };
+const TAB_MODE: Partial<Record<Tab, string>> = { roi: ROI_MODE, review: REVIEW_MODE, dvh: DVH_MODE, plan: PLAN_MODE, agent: AGENT_MODE };
+const TAB_LABEL: Record<Tab, string> = { data: msg('資料'), roi: msg('ROI'), review: msg('簽核'), dvh: 'DVH', plan: msg('計畫'), agent: 'Agent', more: msg('更多') };
 const TAB_TITLE: Record<Tab, string> = {
   data: msg('影像、結構、劑量的顯示'),
   roi: msg('ROI 編輯：選結構、筆刷、圈選、後處理'),
   review: msg('簽核：核可／退回／重新開啟'),
   dvh: msg('劑量體積直方圖'),
   plan: msg('計畫：射束、等中心'),
+  agent: msg('Agent：看進度、審閱它畫的結構（在電腦或平板上開始）'),
   more: msg('病例、參考線，以及手機上沒有的功能'),
 };
 /** 任務分頁的抽屜放哪些右欄面板（DVH 這種檢視模式可以跟 ROI 同時開著 —— 抽屜只放按下的那一個）。 */
-const TAB_PANELS: Partial<Record<Tab, readonly string[]>> = { roi: ['roi.panel'], review: ['review.panel'], dvh: ['dvh.settings'], plan: ['plan.panel'] };
+const TAB_PANELS: Partial<Record<Tab, readonly string[]>> = { roi: ['roi.panel'], review: ['review.panel'], dvh: ['dvh.settings'], plan: ['plan.panel'], agent: ['agent.panel'] };
 /** 手機上的工具列面板裡，由分頁列與工具列自己處理的（不放進「更多」）。 */
-const NOT_IN_MORE = new Set(['core.tools', 'core.edit', 'core.touch', 'roi.toggle', 'review.toggle', 'dvh.toggle']);
+const NOT_IN_MORE = new Set(['core.tools', 'core.edit', 'core.touch', 'roi.toggle', 'review.toggle', 'dvh.toggle', 'agent.toggle']);
 
 const VIEWS: readonly { key: string; label: string; content: CellContent }[] = [
   { key: 'axial', label: msg('軸'), content: { kind: 'viewport', orientation: 'axial' } },
@@ -142,8 +145,10 @@ export function PhoneTabs({ api }: { api: ViewerApi }): React.JSX.Element {
   const modes = api.state.modes;
   const hasDose = vis.hasDoseLayer;
   const toolbar = listPanels('toolbar', vis);
-  const hasPlan = toolbar.some((p) => p.id === 'plan.toggle');
-  const tabs: Tab[] = ['data', 'roi', 'review', ...(hasDose ? (['dvh'] as const) : []), ...(hasPlan ? (['plan'] as const) : []), 'more'];
+  // 計畫開關在桌面沒有計畫時不畫（回 null）；分頁列只看得到註冊，要自己看有沒有計畫（`fetchPlans` 有快取，不會多打）
+  const { plans } = usePlans(api);
+  const hasPlan = toolbar.some((p) => p.id === 'plan.toggle') && plans.length > 0;
+  const tabs: Tab[] = ['data', 'roi', 'review', ...(hasDose ? (['dvh'] as const) : []), ...(hasPlan ? (['plan'] as const) : []), 'agent', 'more'];
   // 模式被別的地方關掉（換病例、任務互斥）→ 那個分頁的抽屜也收起來
   useEffect(() => {
     if (open === null) return;

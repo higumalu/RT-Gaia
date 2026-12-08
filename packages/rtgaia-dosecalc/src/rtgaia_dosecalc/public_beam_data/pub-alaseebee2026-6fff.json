@@ -1,0 +1,2550 @@
+{
+ "dataset_id": "pub-alaseebee2026-6fff",
+ "name": "TrueBeam 6 MV FFF (Al-Aseebee 2026)",
+ "machine": {
+  "manufacturer": "Varian",
+  "model": "TrueBeam (Millennium 120)",
+  "name": ""
+ },
+ "beam": {
+  "energy_mv": 6.0,
+  "fluence_mode": "FFF"
+ },
+ "source": {
+  "kind": "literature",
+  "citation": "Al-Aseebee MK, Mraity H, Esposito M. Assessment of 6MV flattening filter free (FFF) beam commissioning parameters for Versa HD and TrueBeam: A comparison study. J Appl Clin Med Phys. 2026;27(8):e70723. doi:10.1002/acm2.70723",
+  "licence": "CC BY 4.0",
+  "url": "https://doi.org/10.1002/acm2.70723",
+  "note": "One TrueBeam with Millennium 120 MLC, single operator, IBA SMARTSCAN water tank, SSD 90 cm."
+ },
+ "measurements": [
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-20",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.0,
+     54.5
+    ],
+    [
+     50.0,
+     77.75
+    ],
+    [
+     100.0,
+     53.72
+    ],
+    [
+     200.0,
+     26.96
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 2 × 2 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-30",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.0,
+     59.27
+    ],
+    [
+     50.0,
+     78.9
+    ],
+    [
+     100.0,
+     55.06
+    ],
+    [
+     200.0,
+     27.54
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 3 × 3 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-40",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     40.0,
+     40.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     59.73
+    ],
+    [
+     50.0,
+     79.98
+    ],
+    [
+     100.0,
+     56.31
+    ],
+    [
+     200.0,
+     28.43
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 4 × 4 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-50",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     60.59
+    ],
+    [
+     50.0,
+     80.87
+    ],
+    [
+     100.0,
+     57.37
+    ],
+    [
+     200.0,
+     29.23
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 5 × 5 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-70",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     70.0,
+     70.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     61.35
+    ],
+    [
+     50.0,
+     82.13
+    ],
+    [
+     100.0,
+     59.3
+    ],
+    [
+     200.0,
+     30.76
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 7 × 7 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-100",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     63.25
+    ],
+    [
+     50.0,
+     83.14
+    ],
+    [
+     100.0,
+     61.38
+    ],
+    [
+     200.0,
+     32.67
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 10 × 10 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-150",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     65.73
+    ],
+    [
+     50.0,
+     84.02
+    ],
+    [
+     100.0,
+     63.34
+    ],
+    [
+     200.0,
+     34.81
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 15 × 15 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-200",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     67.79
+    ],
+    [
+     50.0,
+     84.68
+    ],
+    [
+     100.0,
+     64.53
+    ],
+    [
+     200.0,
+     36.18
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 20 × 20 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-300",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     71.26
+    ],
+    [
+     50.0,
+     85.03
+    ],
+    [
+     100.0,
+     65.68
+    ],
+    [
+     200.0,
+     37.71
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 30 × 30 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t3-pdd-400",
+   "kind": "depth_dose",
+   "quantity": "pdd",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "normalization": "dmax",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.0,
+     72.96
+    ],
+    [
+     50.0,
+     85.36
+    ],
+    [
+     100.0,
+     66.12
+    ],
+    [
+     200.0,
+     38.48
+    ]
+   ],
+   "unit": "percent",
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 3, TB, 40 × 40 cm²: Ds (0.0 mm), D5, D10, D20 (cm → mm); SSD 90 cm; R50 and R80 not used"
+  },
+  {
+   "measurement_id": "alaseebee2026-t7-of",
+   "kind": "output_factor",
+   "conditions": {
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "reference_field_mm": [
+     100.0,
+     100.0
+    ],
+    "detector": "IBA RAZOR (TRS-483 corrected) up to 5 x 5 cm2, IBA CC13 from 7 x 7 cm2"
+   },
+   "columns": [
+    "field_mm",
+    "value"
+   ],
+   "points": [
+    [
+     10.0,
+     0.741
+    ],
+    [
+     20.0,
+     0.859
+    ],
+    [
+     30.0,
+     0.893
+    ],
+    [
+     40.0,
+     0.918
+    ],
+    [
+     50.0,
+     0.936
+    ],
+    [
+     70.0,
+     0.951
+    ],
+    [
+     100.0,
+     1.0
+    ],
+    [
+     150.0,
+     1.051
+    ],
+    [
+     200.0,
+     1.083
+    ],
+    [
+     300.0,
+     1.119
+    ],
+    [
+     400.0,
+     1.133
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 7, TB OF column (field cm → mm); SSD 90 cm, depth 10 cm (Methods)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.05
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-20-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.05
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 2 × 2 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-30-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 3 × 3 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.04
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.04
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.04
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.04
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-50-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.03
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 5 × 5 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.06
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.13
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.13
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.14
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-100-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.14
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 10 × 10 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.12
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.12
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.22
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-150-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.22
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 15 × 15 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.26
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.26
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.28
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.28
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.3
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-200-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.3
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 20 × 20 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.45
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.45
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.48
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-300-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.48
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 30 × 30 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d50-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.63
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 5 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d50-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.63
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 5 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d100-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.65
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 10 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d100-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.65
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 10 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d200-x",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.68
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 20 cm, TB CL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t5-unflatness-400-d200-y",
+   "kind": "scalar",
+   "quantity": "unflatness",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     1.68
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 5, 40 × 40 cm², 20 cm, TB IL (crossline = x, inline = y)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     2.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     2.13
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     1.88
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     2.2
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     2.15
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-20-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     20.0,
+     20.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     2.05
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 2 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.71
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.67
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.61
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.86
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.83
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-30-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     30.0,
+     30.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA RAZOR"
+   },
+   "points": [
+    [
+     0.77
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 3 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.34
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.41
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-50-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     50.0,
+     50.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.35
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 5 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.32
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.35
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.33
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.34
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.36
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-100-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     100.0,
+     100.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.33
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 10 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.37
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.37
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.35
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.38
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.37
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-150-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     150.0,
+     150.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.36
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 15 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.39
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.38
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.38
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-200-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     200.0,
+     200.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.38
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 20 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.45
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.41
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-300-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     300.0,
+     300.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.4
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 30 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d50-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.48
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, CL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d100-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.45
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, CL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d200-x",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "x",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.42
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, CL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d50-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 50.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.48
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, IL 5 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d100-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 100.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.46
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, IL 10 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  },
+  {
+   "measurement_id": "alaseebee2026-t6-slope-400-d200-y",
+   "kind": "scalar",
+   "quantity": "slope_percent_per_mm",
+   "conditions": {
+    "field_mm": [
+     400.0,
+     400.0
+    ],
+    "ssd_mm": 900,
+    "depth_mm": 200.0,
+    "axis": "y",
+    "detector": "IBA CC13"
+   },
+   "points": [
+    [
+     0.43
+    ]
+   ],
+   "statistic": "single",
+   "reference": "Al-Aseebee 2026 Table 6, TB, 40 cm, IL 20 cm (%) (crossline = x, inline = y; % per mm, Fogliata definition)"
+  }
+ ],
+ "note": "Ds (0.0 mm) was read with a 0.13 cm3 chamber for fields >= 4 x 4 cm2: the chamber's own size dominates at the surface. The jaw/MLC setting of the open fields is not stated in the article."
+}

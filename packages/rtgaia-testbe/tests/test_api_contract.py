@@ -389,7 +389,18 @@ def test_temporal_structure_listed_once_with_frame_count(driver) -> None:
 
 def test_ops_registry_drives_ui(driver) -> None:
     """每個參數都要有 `x-ui-widget`，前端才生得出 UI。"""
-    ALLOWED = {"number", "integer", "boolean", "enum", "structure-picker", "slice-range", "hu-range", "seed", "bbox"}
+    ALLOWED = {
+        "number",
+        "integer",
+        "boolean",
+        "enum",
+        "structure-picker",
+        "structure-list",
+        "slice-range",
+        "hu-range",
+        "seed",
+        "bbox",
+    }
     ops = driver.ops()
     assert {o["op"] for o in ops} == {
         "fill_holes",
@@ -399,6 +410,10 @@ def test_ops_registry_drives_ui(driver) -> None:
         "interpolate",
         "threshold",
         "region_grow",
+        "body",
+        "margin",
+        "open",
+        "close",
     }
     for op in ops:
         for name, prop in op["params_schema"]["properties"].items():

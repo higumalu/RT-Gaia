@@ -1,0 +1,19 @@
+[project]
+name = "rtgaia-plugin-nninteractive"
+version = "0.1.2"
+description = "RT-Gaia plugin: interactive 3D segmentation with nnInteractive (points, boxes, scribbles, lasso) inside the ROI editor"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.13"
+dependencies = ["rtgaia-plugin-sdk"]
+
+[project.optional-dependencies]
+# 真的推論才裝（torch 很大）；契約測試與介面測試用 RTGAIA_NNI_ENGINE=fake 不需要
+inference = ["nnInteractive>=2.7,<3"]
+
+[tool.uv.sources]
+rtgaia-plugin-sdk = { path = "../../packages/rtgaia-plugin-sdk", editable = true }
+rtgaia-geom = { path = "../../packages/rtgaia-geom", editable = true }
+
+[tool.uv]
+# 不是 workspace 成員：自己一個 .venv（torch 不進宿主的 lock）
+package = false

@@ -18,6 +18,8 @@ import { setBadge } from '../collab/model';
 import { structureSetActions, type ActiveStructureRef } from '../collab/structureSetActions';
 import { joinList, msg, t } from '../../core/i18n';
 import { useMenuKeyboard } from './useMenuKeyboard';
+import type { AgentMark } from '../../core/transport/client';
+import { confirmDialog } from './confirmDialog';
 
 export interface StructureRow {
   layer: Layer;
@@ -35,6 +37,8 @@ export interface StructureRow {
   frameNote?: string | null;
   /** 別人正在編輯這個結構（presence）。 */
   editors?: readonly string[];
+  /** agent 畫的 →「AI」徽章（人改過 →「AI＋人」）。 */
+  agent?: AgentMark | null;
 }
 
 export interface StructureListProps {
@@ -189,6 +193,21 @@ export function StructureList(props: StructureListProps): React.JSX.Element {
         <span className="name" title={row.editable !== false ? t('點一下設為編輯對象') : t('{label} — 唯讀（匯入集或別人的結構集）：點一下可查看；要編輯先「合併到我的」', { label: row.layer.label })}>
           {row.layer.label}
         </span>
+        {row.agent && (
+          <span
+            className="structure-ai-badge"
+            data-edited={row.agent.humanEdited || row.agent.agentEdited ? 'true' : undefined}
+            title={
+              row.agent.agentEdited
+                ? t('人畫的，{label} 改過（{at}）；版本記錄看得到哪幾版是它改的', { label: row.agent.label, at: row.agent.at.slice(0, 16).replace('T', ' ') })
+                : row.agent.humanEdited
+                  ? t('{label} 畫的，{who} 之後改過', { label: row.agent.label, who: row.agent.editedBy ?? '' })
+                  : t('{label} 畫的（{at}）；要人看過、照常簽核', { label: row.agent.label, at: row.agent.at.slice(0, 16).replace('T', ' ') })
+            }
+          >
+            {row.agent.agentEdited ? t('AI 改過') : row.agent.humanEdited ? t('AI＋人') : 'AI'}
+          </span>
+        )}
         {hasFill(row.layer) && (
           <span className="fill-badge" title={t('這個結構以填色顯示')} aria-label={t('填色')}>
             ▰
@@ -233,7 +252,7 @@ export function StructureList(props: StructureListProps): React.JSX.Element {
               <button
                 type="button"
                 className="row-delete"
-                title={t('刪除這個結構（所有相位；不可復原，會記一筆簽核事件）')}
+                title={t('刪除這個結構（所有相位；先放進暫存區，期限內可以救回；會記一筆簽核事件）')}
                 onClick={(e) => {
                   e.stopPropagation();
                   props.onDelete?.(row.layer.contentRef, row.layer.label);
@@ -293,7 +312,9 @@ export function StructureList(props: StructureListProps): React.JSX.Element {
                   className="transient-discard"
                   title={t('丟棄這一套 plugin 結果（不可復原）')}
                   onClick={() => {
-                    if (confirm(t('丟棄「{title}」的 {length} 個結構？不可復原。', { title: g.title, length: g.rows.length }))) props.onTransient?.(g.set!.structureSetId, 'discard');
+                    void confirmDialog(t('丟棄「{title}」的 {length} 個結構？不可復原。', { title: g.title, length: g.rows.length }), { okLabel: t('丟棄'), danger: true }).then((ok) => {
+                      if (ok) props.onTransient?.(g.set!.structureSetId, 'discard');
+                    });
                   }}
                 >
                   {t('丟棄')}

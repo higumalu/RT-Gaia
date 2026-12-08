@@ -78,6 +78,8 @@ describe('射束欄位', () => {
     expect(beamKindText(beam({ is_treatment: false, delivery_type: 'VERIFICATION' }))).toBe('VERIFICATION');
     expect(energyText(beam({}))).toBe('6 MV');
     expect(energyText(beam({ energy: null }))).toBe('–');
+    expect(energyText(beam({ energy: 9, energy_unit: 'MeV', applicator_id: 'A10', blocks: 1 }))).toBe('9 MeV · A10 · cutout');
+    expect(energyText(beam({ energy: 105, energy_unit: 'MeV', ion: { layers: 8, spots: 1192, energy_range_mev: [105, 140], range_shifters: ['RS57'], snout_id: 'S', scan_mode: 'MODULATED' } }))).toBe('105–140 MeV · 8 層 · 1192 個 spot · RS57');
     expect(metersetText(beam({}))).toBe('182.6');
     expect(metersetText(beam({ meterset: null }))).toBe('–');
     expect(machineText({ name: 'Halcyon1', manufacturer: 'Varian Medical Systems', model: 'RDS' })).toBe('Halcyon1 · Varian Medical Systems RDS');
@@ -123,5 +125,19 @@ describe('抓取快取', () => {
     await expect(fetchPlans('t', failing)).rejects.toThrow('boom');
     await fetchPlans('t', failing);
     expect(failing).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('質子 PBS 計畫檢查', () => {
+  it('沒過的、要注意的排前面，同一級照原順序', async () => {
+    const { sortedIonChecks } = await import('../src/react/modules/plan/model');
+    const rows = [
+      { check: 'a', status: 'ok', detail: 'A', beam: '' },
+      { check: 'b', status: 'warn', detail: 'B', beam: '' },
+      { check: 'c', status: 'info', detail: 'C', beam: '' },
+      { check: 'd', status: 'fail', detail: 'D', beam: '' },
+      { check: 'e', status: 'warn', detail: 'E', beam: '' },
+    ] as const;
+    expect(sortedIonChecks(rows).map((r) => r.detail)).toEqual(['D', 'B', 'E', 'A', 'C']);
   });
 });

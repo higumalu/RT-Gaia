@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from rtgaia_geom import CONTENT_TYPE, encode
 from rtgaia_geom.grid import Grid
 
@@ -74,6 +74,14 @@ class AppState:
     # ── DIMSE ────────────────────────────────────────────────────
     nodes: Any = None
     export_records: Any = None
+    planning_store: Any = None
+    # ── agent ───────────────────────────────────────────────────
+    agent_store: Any = None
+    _agent_config_cache: Any = None
+    """(到期 monotonic 秒, 設定)：權限檢查每個 agent 請求都要讀，快取 5 秒；管理頁存了就清。"""
+    _agent_token_cache: dict[str, Any] = field(default_factory=dict)
+    """token 雜湊 → (到期 monotonic 秒, AgentToken | None)：撤銷最多 15 秒後生效（撤銷的路由會直接清）。"""
+    _routes_flat: Any = None
     # 容量監看與完整性巡檢
     storage_locations: Any = None
     storage_monitor: Any = field(default_factory=lambda: StorageMonitor())
@@ -225,6 +233,103 @@ class AppState:
             else:
                 self.export_records = MemoryExportRecords()
         return self.export_records
+
+    async def planning_store_async(self) -> Any:
+        from ..planning_store import MemoryPlanning
+
+        if self.planning_store is None:
+            if self.db_url:
+                await self.ensure_db()
+                self.planning_store = self._adapters().planning(self.catalog_store.engine)
+            else:
+                self.planning_store = MemoryPlanning()
+        return self.planning_store
+
+    async def agent_store_async(self) -> Any:
+        from ..agent.store import MemoryAgentStore
+
+        if self.agent_store is None:
+            if self.db_url:
+                await self.ensure_db()
+                self.agent_store = self._adapters().agent_store(self.catalog_store.engine)
+            else:
+                self.agent_store = MemoryAgentStore()
+        return self.agent_store
+
+    async def agent_config(self, *, refresh: bool = False) -> dict[str, Any]:
+        """生效的 agent 設定（含金鑰；只在伺服器內用）。"""
+        import time
+
+        from ..agent.config import SETTING_KEY, merged
+
+        cached = self._agent_config_cache
+        if not refresh and cached is not None and cached[0] > time.monotonic():
+            return cached[1]  # type: ignore[no-any-return]
+        stored = await (await self.settings_store_async()).get(SETTING_KEY)
+        config = merged(stored)
+        self._agent_config_cache = (time.monotonic() + 5.0, config)
+        return config
+
+    def forget_agent_token(self, digest: str | None = None) -> None:
+        if digest is None:
+            self._agent_token_cache.clear()
+        else:
+            self._agent_token_cache.pop(digest, None)
+
+    async def agent_token(self, token: str) -> Any:
+        """明文金鑰 → 有效的 `AgentToken`；無效（不存在、撤銷、過期）回 None。"""
+        import time
+
+        from ..agent.store import now, token_hash
+
+        digest = token_hash(token)
+        hit = self._agent_token_cache.get(digest)
+        if hit is not None and hit[0] > time.monotonic():
+            tok = hit[1]
+        else:
+            tok = await (await self.agent_store_async()).token_by_hash(digest)
+            self._agent_token_cache[digest] = (time.monotonic() + 15.0, tok)
+            if tok is not None and (tok.last_used_at or "") < now()[:16]:  # 一分鐘記一次
+                try:
+                    await (await self.agent_store_async()).touch(tok.token_id, now())
+                except Exception:  # noqa: BLE001 - 記不到最後使用時間不擋請求
+                    pass
+        if tok is None or not tok.active():
+            return None
+        return tok
+
+    async def agent_principal(self, token: str, *, base: Any = None) -> Any:
+        """委派金鑰 → 經 agent 的本人；`base` 給了（介面裡的 agent）就要是同一個人。無效回 None。"""
+        from ..agent.grant import as_agent
+        from ..auth import Principal
+
+        tok = await self.agent_token(token)
+        if tok is None:
+            return None
+        if base is not None:
+            same = base.user_id == tok.owner_user_id or (base.source == "stub" and base.username == tok.owner_username)
+            return as_agent(base, tok) if same else None
+        if self.auth_mode != "required":
+            owner = Principal(
+                user_id=tok.owner_user_id,
+                username=tok.owner_username,
+                display_name=tok.owner_username,
+                role=tok.role_cap,
+                source="stub",
+            )
+            return as_agent(owner, tok)
+        users = await self.user_store_async()
+        row = await users.by_id(tok.owner_user_id)
+        if row is None or row.disabled:
+            return None
+        return as_agent(users.principal(row), tok)
+
+    def route_template_of(self, app: Any, method: str, path: str) -> str | None:
+        from ..agent.grant import flat_routes, route_template
+
+        if self._routes_flat is None:
+            self._routes_flat = flat_routes(app.routes)
+        return route_template(self._routes_flat, method, path)
 
     async def record_export(self, job: Any) -> Any:
         """結束的 export／send job → 一筆匯出紀錄。"""
@@ -982,6 +1087,12 @@ def require_id(value: Any, *, field: str, max_len: int) -> str:
     return text
 
 
+def job_finished(job: Any) -> HTTPException:
+    """對已經結束的工作 DELETE：取消只停還在跑的工作，結束的留在清單 —— 回 409 說清楚，不回 204 讓人以為刪掉了。"""
+    msg = "這個工作已經結束：取消只停還在跑的工作，結束的工作會留在清單"
+    return HTTPException(409, {"code": "JOB_FINISHED", "job_id": job.job_id, "status": job.status, "message": msg})
+
+
 def actor(request: Request) -> str:
     """誰在操作：登入的 principal；`RTGAIA_AUTH=off` 時退回 `X-RTGaia-User` 標頭 stub，缺省 `anonymous`。"""
     principal = getattr(request.state, "principal", None)
@@ -997,6 +1108,19 @@ def session_for_study(app: AppState, request: Request, study_id: str, *, own: bo
     * `own=True`：個人顯示狀態（網格重新協商、高品質重切比對 DisplayGrid）—— 帳號模式下只認自己的，沒有就 404
       （全域 KeyError → 404），不能退回別人的 session。`RTGAIA_AUTH=off` 沒有身分可言，照舊自己的優先。
     """
+    # 請求帶了自己的 session（檢視器每個請求都帶）而且就是這個病例 → 用它（同一個人開兩個分頁、伺服器端的 agent）
+    requested = _requested_session(request)
+    if requested:
+        try:
+            mine = app.store.get(requested)
+        except KeyError:
+            mine = None
+        if (
+            mine is not None
+            and mine.dataset.study_id == study_id
+            and (app.auth_mode != "required" or mine.user == actor(request))
+        ):
+            return mine
     strict = own and app.auth_mode == "required"
     return app.store.by_study(study_id, user=actor(request), strict=strict)
 

@@ -20,7 +20,8 @@ app = PluginApp(manifest=MANIFEST, run=run).app   # uvicorn plugin:app
 * `execution.progress == "poll"` 時 `submit()` 只暫存，宿主用 `GET /jobs/{id}/result` 拉。
 * 結果檔以 `publish_*()` 放在 plugin 自己的 `/artifacts/{job_id}/…`，
   URL 以請求的 base URL 或 `RTGAIA_PLUGIN_PUBLIC_URL` 組成。
-* `RTGAIA_PLUGIN_TOKEN` 設了就驗 `Authorization: Bearer`；沒設不驗（只適合本機開發）。
+* `RTGAIA_PLUGIN_TOKEN` 設了就驗 `Authorization: Bearer`（`/run`、`/jobs`、`/artifacts`、`require_role` 守的自訂端點；
+  宿主派工、抓結果檔、代理自訂端點都帶它）；沒設不驗（只適合本機開發）。`/ui` 是介面程式、不含病人資料，不驗。
 """
 
 from __future__ import annotations
@@ -63,7 +64,13 @@ def actor_from_request(request: Request) -> tuple[str | None, str | None]:
 
 
 def require_role(request: Request, role: str) -> str:
-    """自訂端點的角色守門；回 actor 名。宿主代理時一定帶角色，沒帶就是沒經宿主 → 403。"""
+    """自訂端點的角色守門；回 actor 名。宿主代理時一定帶角色，沒帶就是沒經宿主 → 403。
+
+    角色標頭誰都能偽造 —— 設了 token（`PluginApp(token=…)` 或 `RTGAIA_PLUGIN_TOKEN`）就先驗 bearer（宿主代理會帶），
+    不對 → 401，標頭才可信。"""
+    token = getattr(request.app.state, "rtgaia_token", None)
+    if token is not None and request.headers.get("authorization") != f"Bearer {token}":
+        raise HTTPException(401, {"code": "PL-SCOPE", "message": "bearer token does not match"})
     actor, got = actor_from_request(request)
     if got not in ROLE_ORDER or ROLE_ORDER.index(got) < ROLE_ORDER.index(role):
         raise HTTPException(
@@ -209,6 +216,7 @@ class PluginApp:
         self._jobs: dict[str, _Job] = {}
         self._lock = threading.Lock()
         self.app = FastAPI(title=manifest["label"], version=manifest["version"])
+        self.app.state.rtgaia_token = self._token  # `require_role` 驗 bearer 用
         self._routes(ui_dir)
 
     # ── 授權 ────────────────────────────────────────────────────────────────
@@ -224,7 +232,7 @@ class PluginApp:
     # ── 路由 ────────────────────────────────────────────────────────────────
     def _routes(self, ui_dir: str | Path | None) -> None:
         app = self.app
-        app.mount("/artifacts", StaticFiles(directory=str(self._artifacts)), name="artifacts")
+        # 結果檔是病人的資料：不用 StaticFiles 掛（那樣不驗 bearer），走下面的 `/artifacts/{job_id}/{name}`
         if ui_dir is not None:
             app.mount("/ui", StaticFiles(directory=str(ui_dir)), name="ui")
 
@@ -295,9 +303,10 @@ class PluginApp:
             return job.result
 
         @app.get("/artifacts/{job_id}/{name}")
-        def artifact(job_id: str, name: str) -> FileResponse:
-            p = self._artifacts / job_id / name
-            if not p.is_file():
+        def artifact(job_id: str, name: str, request: Request) -> FileResponse:
+            self._auth(request)
+            p = (self._artifacts / job_id / name).resolve()
+            if not p.is_relative_to(self._artifacts) or not p.is_file():  # `..` 跳出結果目錄 → 一樣 404
                 raise HTTPException(404)
             return FileResponse(str(p))
 

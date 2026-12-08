@@ -226,9 +226,18 @@ describe('遠端查詢', () => {
   it('retrieve body 與摘要', () => {
     expect(retrieveBody(new Set(['s1']), new Set(), 'get')).toEqual({ method: 'get', study_uids: ['s1'] });
     expect(retrieveBody(new Set(), new Set(['x', 'y']), 'move')).toEqual({ method: 'move', series_uids: ['x', 'y'] });
+    // SERIES 層帶上層 study（C-FIND 結果裡知道的才帶）
+    expect(retrieveBody(new Set(), new Set(['x', 'y']), 'get', new Map([['x', 'st1']]))).toEqual({
+      method: 'get',
+      series_uids: ['x', 'y'],
+      series_study_uids: { x: 'st1' },
+    });
     expect(summarizeRetrieve({ method: 'get', received: 5, import: { counts: { accepted: 4, duplicate_same: 1 } } })).toBe('收到 5 · 接受 4 · 重複 1');
     expect(summarizeRetrieve({ method: 'move', completed: 187 })).toBe('對方已送 187 個（由接收端匯入）');
     expect(summarizeRetrieve({ error: 'boom' })).toBe('boom');
+    // 失敗時已收到、已匯入的照樣列出；C-MOVE 被拒（0 個）只顯示原因
+    expect(summarizeRetrieve({ error: 'boom', method: 'get', received: 2, import: { counts: { accepted: 2 } } })).toBe('boom · 收到 2 · 接受 2');
+    expect(summarizeRetrieve({ error: 'boom', method: 'move', completed: 0 })).toBe('boom');
     expect(summarizeSend({ sent: 3, total: 4, failed: [{}] })).toBe('送出 3 / 4 · 失敗 1');
     expect(summarizeSend({ sent: 1 })).toBe('送出 1');
     expect(summarizeSend({ sent: 187, total: 187, series_count: 5 })).toBe('送出 187 / 187 · 5 個序列');

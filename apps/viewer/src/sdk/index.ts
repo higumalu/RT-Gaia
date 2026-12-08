@@ -25,6 +25,9 @@ export { registerModule } from '../core/panels/registry';
 export type { CellContent, LayoutSpec } from '../core/panels/layouts';
 export { hasLayout, registerLayout } from '../core/panels/layouts';
 export type { ToolContext, ToolInstance, ToolPlugin } from '../core/tools/registry';
+/** 0.1.3：指令層（`registerModule({ commands })`；agent 與按鈕共用）。 */
+export type { CommandGroup, CommandSpec } from '../core/commands/registry';
+export { CommandError, listCommands, registerCommand, runCommand } from '../core/commands/registry';
 export type { LayerRendererPlugin, Vec2, ViewportInfo } from '../core/raster/types';
 export type { OverlayPaintContext, OverlayPainter, ViewportOverlayRegistry } from '../core/overlay/overlayRegistry';
 export type { BlendMode, Layer, LayerGroup, Measurement, MeasurementKind, Provenance } from '../core/layers/types';
@@ -51,5 +54,9 @@ export interface PluginUiEntry {
   register(sdk: typeof import('./index')): void;
 }
 
+/**
+ * 0.1.2：`ToolContext.maskRevision`／`readMask`（工具讀結構目前的本地 mask，唯讀）。
+ * 0.1.3：指令層（`registerCommand`、`ModuleManifest.commands`）、`ViewerCommands.captureViewport`／`toolContext`。
+ */
 /** SDK 本身的版本（宿主與 bundle 的 `sdkVersion` 對照）。 */
-export const SDK_VERSION = '0.1.1';
+export const SDK_VERSION = '0.1.3';

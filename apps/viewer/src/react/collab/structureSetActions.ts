@@ -6,6 +6,7 @@
  */
 import type { StructureSetInfo } from '../../core/panels/api';
 import { joinList, t } from '../../core/i18n';
+import { trashDays } from '../retention/policy';
 
 export type StructureSetAction = 'edit' | 'delete' | 'move-here';
 
@@ -49,7 +50,7 @@ export function structureSetActions(set: StructureSetInfo, active: ActiveStructu
 /** 刪除前的確認文字：列結構數；已簽核的另外點名（後端會 409，先講清楚）。 */
 export function deleteConfirmText(set: StructureSetInfo, rows: { name: string; status: string }[]): string {
   const approved = rows.filter((r) => r.status === 'approved').map((r) => r.name);
-  const head = t('刪除結構集「{label}」與它的 {length} 個結構？結構會先放進暫存區，14 天內可以救回。', { label: set.label, length: rows.length });
+  const head = t('刪除結構集「{label}」與它的 {length} 個結構？結構會先放進暫存區，{days} 天內可以救回。', { label: set.label, length: rows.length, days: trashDays() });
   if (approved.length === 0) return head;
   return t('{head}\n\n其中 {length} 個已簽核（{p2}{p3}）：要先撤回簽核，或由 admin 強制刪除（已簽核的會進封存區）。', { head, length: approved.length, p2: joinList(approved.slice(0, 5)), p3: approved.length > 5 ? '…' : '' });
 }

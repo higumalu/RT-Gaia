@@ -60,7 +60,7 @@ DERIVED_CONFIRM_DETAIL = {
 
 async def _is_dose_export(app: AppState, export_id: str) -> bool:
     try:
-        return (await _get(app, export_id)).kind == "rtdose"
+        return (await _get(app, export_id)).kind in ("rtdose", "rtplan")
     except HTTPException:
         return False
 
@@ -85,13 +85,15 @@ async def resend_export(export_id: str, request: Request, app: AppState = Depend
         raise HTTPException(
             status_code=422, detail={"code": "NODE_CANNOT_SEND", "message": f"節點 {node.name} 沒有「可送出」角色"}
         )
-    derived = rec.kind == "rtdose" or bool(rec.source_export_id and await _is_dose_export(app, rec.source_export_id))
+    derived = rec.kind in ("rtdose", "rtplan") or bool(
+        rec.source_export_id and await _is_dose_export(app, rec.source_export_id)
+    )
     if derived:
         # 送衍生劑量多一道確認，並寫進稽核
         if body.get("confirm_derived") is not True:
             raise HTTPException(status_code=409, detail=DERIVED_CONFIRM_DETAIL)
         request.state.audit_detail = {"derived_dose": True, "confirmed": True}
-    if rec.kind in ("rtstruct", "rtdose"):
+    if rec.kind in ("rtstruct", "rtdose", "rtplan", "reg"):
         try:
             app.export_blobs_get(str(rec.blob_key))
         except KeyError as exc:

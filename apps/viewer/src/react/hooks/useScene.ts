@@ -44,7 +44,7 @@ import {
   type ViewReference,
 } from '../../core';
 import { ViewportOverlayRegistry } from '../../core';
-import { toolRequiresMode } from '../../core/tools/registry';
+import { toolRequiresMode, type ToolContext } from '../../core/tools/registry';
 import { t } from '../../core/i18n';
 
 export interface SceneCommands {
@@ -138,6 +138,8 @@ export interface SceneCommands {
   replaceMask: (args: { structureId: string; frameIndex: number | null; offsetIjk: readonly [number, number, number]; sizeIjk: readonly [number, number, number]; voxels: Uint8Array; contentHash: string; label?: string }) => boolean;
   probeVoxel: () => { ijk: [number, number, number]; seriesId: string } | null;
   viewportCameras: () => { viewportId: string; orientation: OrthoOrientation; camera: ViewReference }[];
+  captureViewport: (viewportId: string, opts?: { overlays?: boolean }) => HTMLCanvasElement | null;
+  toolContext: (viewportId: string) => ToolContext | null;
   maskEntry: (structureId: string, frameIndex: number | null) => { contentHash: string } | undefined;
   // ── 斜面 MPR 與 slab ───────────────────────────────────────────────────
   setSlabThickness: (viewportId: string, mm: number) => void;
@@ -464,7 +466,16 @@ export function useScene(args: UseSceneArgs): {
           return b && b.renderer !== null ? [{ viewportId: id, orientation: b.orientation, camera: b.camera }] : [];
         });
       },
-      maskEntry: (structureId, frameIndex) => hostRef.current?.volumes.mask(structureId, frameIndex),
+      captureViewport: (viewportId, opts) => hostRef.current?.captureViewport(viewportId, opts) ?? null,
+      toolContext: (viewportId) => hostRef.current?.commandToolContext(viewportId) ?? null,
+      maskEntry: (structureId, frameIndex) => {
+        const host = hostRef.current;
+        const entry = host?.volumes.mask(structureId, frameIndex);
+        if (!host || entry === undefined) return entry;
+        // 筆畫存好之後最新的雜湊只在送出佇列（倉裡的還是載入時的）：後處理、傳播拿它當 base，不然一畫完就 409
+        const latest = host.submitQueue.contentHash(structureId, frameIndex);
+        return latest !== null ? { ...entry, contentHash: latest } : entry;
+      },
       setSlabThickness: (viewportId, mm) => hostRef.current?.setSlabThickness(viewportId, mm),
       setSlabOutlineSemantics: (semantics) => hostRef.current?.setSlabOutlineSemantics(semantics),
       rotateViewport: (viewportId, axis, deg) => hostRef.current?.rotateViewport(viewportId, axis, deg),

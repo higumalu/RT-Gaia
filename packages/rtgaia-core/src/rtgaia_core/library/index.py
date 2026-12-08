@@ -248,6 +248,7 @@ class LibraryIndex:
         * RTPLAN：`structure_set_uid` → `image_series_uid`。
         * RTDOSE：`plan_uid` → RTSTRUCT → 影像；退回同 FoR 的影像。
         * REG：`frame_of_reference_uids` 與對應的 `image_series_uids`。
+        * RTRECORD：`plan_uid`（參照的計畫）→ 計畫的影像。
         """
         for s in self.series.values():
             s.links = {}
@@ -332,6 +333,16 @@ class LibraryIndex:
                 "derived": bool(s.refs.get("derived")),
             }
             attach(image_uid, "doses", s.series_instance_uid)
+
+        # RTRECORD（照射記錄）：跟著它參照的計畫（不進影像的 bundle —— 開病例時跟著計畫來）
+        for s in self.by_modality("RTRECORD"):
+            cands = [self.series_of_sop(u) for u in s.refs.get("referenced_plan_sop_uids", [])]
+            plan = next((p for p in cands if p is not None and p.modality == "RTPLAN"), None)
+            s.links = {
+                "plan_uid": plan.series_instance_uid if plan else None,
+                "plan_label": plan.links.get("plan_label") if plan else None,
+                "image_series_uid": plan.links.get("image_series_uid") if plan else None,
+            }
 
         # REG
         for s in self.by_modality("REG"):

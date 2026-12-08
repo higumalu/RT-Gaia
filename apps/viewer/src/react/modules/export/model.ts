@@ -36,13 +36,13 @@ export interface JobInfo {
   readonly import?: { counts: Record<string, number> };
 }
 
-/** 預設選取：有已簽核的就只選已簽核（臨床用途）；否則全選（草稿）。 */
-/** 空結構（體積 0，例如 AI 找不到的器官以 allow_empty 交回）：2026-09-18 預設不匯出、清單上標「空」。 */
+/** 空結構（體積 0，例如 AI 找不到的器官以 allow_empty 交回）：預設不匯出、清單上標「空」。 */
 export function isEmptyStructure(s: StructureMeta): boolean {
   const v = Array.isArray(s.volumeCc) ? Math.max(0, ...s.volumeCc) : s.volumeCc;
   return v <= 0;
 }
 
+/** 預設選取：有已簽核的就只選已簽核（臨床用途）；否則全選（草稿）。面板先看「我的工作集」，見 `defaultExportSelection`。 */
 export function defaultSelection(structures: readonly StructureMeta[]): Set<string> {
   const approved = structures.filter((s) => s.status === 'approved' && !isEmptyStructure(s)).map((s) => s.structureId);
   // 暫存的 plugin 結果預設不匯出（使用者要自己勾）；空結構也不預設匯出

@@ -4,6 +4,7 @@
  * 計畫只看不改、不算劑量、不做碰撞檢查、不宣稱照射模擬。
  */
 
+import type { BrachyInfo } from './brachyModel';
 import { msg, t } from '../../../core/i18n';
 
 export interface PlanBeam {
@@ -31,6 +32,19 @@ export interface PlanBeam {
   readonly meterset_unit: string;
   readonly sad_mm: number | null;
   readonly devices: readonly { readonly type: string; readonly pairs: number }[];
+  /** 電子施源器的 ID（沒有 → null；舊後端沒有）。 */
+  readonly applicator_id?: string | null;
+  /** 擋塊數（電子的 cutout 是 APERTURE 擋塊）。 */
+  readonly blocks?: number;
+  /** 質子 PBS（RT Ion Plan）：能量層、spot 數、能量範圍、range shifter、snout。 */
+  readonly ion?: {
+    readonly layers: number;
+    readonly spots: number;
+    readonly energy_range_mev: readonly [number, number] | null;
+    readonly range_shifters: readonly string[];
+    readonly snout_id: string;
+    readonly scan_mode: string;
+  };
   /** 射束在劑量參考點的劑量（Gy；Gamma Knife ＝ 這個 shot 在處方點的貢獻）。舊後端沒有。 */
   readonly beam_dose_gy?: number | null;
   /** Gamma Knife 的 shot —— 照射時間（分）、相對權重（÷ 最長的）；准直器 DICOM 沒有 → 恆為 null。 */
@@ -68,11 +82,15 @@ export interface PlanInfo {
   readonly label: string;
   readonly name: string;
   readonly frame_of_reference_uid: string;
+  /** RTPLAN 的 SOPInstanceUID（重算劑量用；舊後端沒有）。 */
+  readonly sop_instance_uid?: string;
   /**
    * `gamma_knife`（Elekta GammaPlan：每個「射束」是一個 shot，沒有機架／准直器／MLC —— 不畫射束、BEV、弧）
    * 或 `external_beam`。舊後端沒有這個欄位 → 當 external_beam。
    */
-  readonly technique?: 'gamma_knife' | 'external_beam';
+  readonly technique?: 'gamma_knife' | 'external_beam' | 'proton_pbs' | 'brachy';
+  /** 近接治療計畫（`technique` ＝ `brachy`）：射源、通道、停留點（沒有射束與等中心）。 */
+  readonly brachy?: BrachyInfo;
   readonly patient_positions: readonly string[];
   readonly fractions_planned: number | null;
   readonly prescription_gy: readonly number[];
@@ -94,6 +112,8 @@ export const PLAN_MODULE_ID = 'plan';
 export interface PlanModuleState {
   /** 影像上畫 ISO（預設開）。 */
   readonly showIso?: boolean;
+  /** 近接治療：影像上畫停留點與通道路徑（預設開）。 */
+  readonly showDwells?: boolean;
   /** 面板上看哪一個計畫（預設第一個）。 */
   readonly planId?: string;
   /** BEV 看哪個射束（BeamNumber；預設第一個治療射束）。 */
@@ -226,7 +246,14 @@ export function beamKindText(b: PlanBeam): string {
 }
 
 export function energyText(b: PlanBeam): string {
-  return b.energy === null ? '–' : `${+b.energy.toFixed(1)} ${b.energy_unit}`;
+  if (b.ion) {
+    const r = b.ion.energy_range_mev;
+    const range = r ? (r[0] === r[1] ? `${+r[0].toFixed(1)} MeV` : `${+r[0].toFixed(1)}–${+r[1].toFixed(1)} MeV`) : '–';
+    return [t('{range} · {n} 層 · {m} 個 spot', { range, n: b.ion.layers, m: b.ion.spots }), ...b.ion.range_shifters].join(' · ');
+  }
+  const e = b.energy === null ? '–' : `${+b.energy.toFixed(1)} ${b.energy_unit}`;
+  // 電子：施源器與 cutout 跟能量一起看（它們決定照野）
+  return [e, b.applicator_id ?? '', b.blocks ? 'cutout' : ''].filter((x) => x).join(' · ');
 }
 
 export function metersetText(b: PlanBeam): string {
@@ -323,6 +350,9 @@ export interface ControlPoint {
   readonly table_roll_deg?: number | null;
   readonly jaws: { readonly x: readonly [number, number] | null; readonly y: readonly [number, number] | null };
   readonly mlc: Readonly<Record<string, MlcBank>>;
+  /** 質子 PBS：這個控制點的能量與 spot map（一對控制點的第二點沒有 spot）。 */
+  readonly energy_mev?: number | null;
+  readonly spots?: SpotMap | null;
   readonly delta_mu?: number | null;
   readonly mu_per_deg?: number | null;
 }
@@ -342,8 +372,57 @@ export interface BeamControlPoints {
   readonly final_weight: number | null;
   readonly devices: readonly BeamDevice[];
   readonly control_points: readonly ControlPoint[];
+  /** 電子施源器（`opening_mm` 是等中心平面的 (x, y)，讀不到 → null）；舊後端沒有。 */
+  readonly applicator?: Applicator | null;
+  /** 擋塊（電子的 cutout ＝ `APERTURE`）：等中心平面的輪廓（BLD mm）。 */
+  readonly blocks?: readonly BlockOutline[];
   /** 每個 CP 的射源位置（primary）、機架旋轉軸、等中心（伺服器算的幾何）；計畫的 FoR 不在病例裡 → null。 */
   readonly track?: BeamTrack | null;
+}
+
+export interface Applicator {
+  readonly id: string;
+  readonly type: string;
+  readonly shape: 'rectangle' | 'circle';
+  readonly opening_mm: readonly [number, number] | null;
+}
+
+export interface BlockOutline {
+  readonly type: string;
+  readonly material_id: string;
+  readonly thickness_mm: number | null;
+  readonly points: readonly (readonly [number, number])[];
+}
+
+/** 電子的 cutout 輪廓（APERTURE 擋塊；沒有 → null）。 */
+export function cutoutOf(bcp: Pick<BeamControlPoints, 'blocks'>): readonly (readonly [number, number])[] | null {
+  return bcp.blocks?.find((b) => b.type === 'APERTURE')?.points ?? null;
+}
+
+/** 多邊形面積（cm²；點是 mm）。 */
+export function polygonAreaCm2(points: readonly (readonly [number, number])[]): number {
+  let a = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x1, y1] = points[i]!;
+    const [x2, y2] = points[(i + 1) % points.length]!;
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2 / 100;
+}
+
+export interface SpotMap {
+  /** 等中心平面的 (x, y)（BLD，mm）。 */
+  readonly xy: readonly (readonly [number, number])[];
+  readonly weights: readonly number[];
+}
+
+/** 控制點 `index` 要畫的 spot map：自己有就用自己的，不然往前找（一對控制點的第二點 ＝ 那一層照完）；沒有 → null。 */
+export function spotsAt(bcp: Pick<BeamControlPoints, 'control_points'>, index: number): { spots: SpotMap; energy: number | null } | null {
+  for (let i = Math.min(index, bcp.control_points.length - 1); i >= 0; i -= 1) {
+    const cp = bcp.control_points[i]!;
+    if (cp.spots) return { spots: cp.spots, energy: cp.energy_mev ?? null };
+  }
+  return null;
 }
 
 export interface BeamTrack {
@@ -638,6 +717,15 @@ export const BEV_MIN_HALF_MM = 30;
 /** 所有控制點開口的最大範圍（半邊 mm，取 |x|、|y| 的最大值）；沒有開口 → null。 */
 export function apertureExtentMm(bcp: BeamControlPoints): number | null {
   let m = 0;
+  if (bcp.control_points.some((cp) => cp.spots)) {
+    for (const cp of bcp.control_points) for (const [x, y] of cp.spots?.xy ?? []) m = Math.max(m, Math.abs(x), Math.abs(y));
+    return m > 0 ? m : null;
+  }
+  const cutout = cutoutOf(bcp);
+  if (cutout) {
+    for (const [x, y] of cutout) m = Math.max(m, Math.abs(x), Math.abs(y));
+    return m > 0 ? m : null;
+  }
   for (const cp of bcp.control_points) {
     for (const r of apertureRects(cp, bcp.devices)) m = Math.max(m, Math.abs(r.x1), Math.abs(r.x2), Math.abs(r.y1), Math.abs(r.y2));
   }
@@ -659,4 +747,29 @@ export function bevViewHalfMm(bcp: BeamControlPoints, mode: BevViewMode, zoom: n
 /** 格線間距（mm）：視野大用 50、中等 20、小 10。 */
 export function bevGridStepMm(halfMm: number): number {
   return halfMm > 120 ? 50 : halfMm > 50 ? 20 : 10;
+}
+
+// ── 質子 PBS 計畫檢查（`GET …/plans/{plan}/ion-check`）──────────────────────────
+
+export interface IonCheckRow {
+  readonly check: string;
+  readonly status: 'fail' | 'warn' | 'ok' | 'info';
+  readonly detail: string;
+  readonly beam: string;
+}
+
+export interface IonCheckResult {
+  readonly machine: { readonly name: string; readonly demo: boolean } | null;
+  readonly machine_matched: boolean;
+  readonly checks: readonly IonCheckRow[];
+  readonly summary: Readonly<Record<'fail' | 'warn' | 'ok' | 'info', number>>;
+  readonly beams: readonly { readonly name: string; readonly layers: number; readonly spots: number; readonly time_s: number }[];
+}
+
+export const ION_CHECK_MARK: Readonly<Record<IonCheckRow['status'], string>> = { fail: '✗', warn: '!', ok: '✓', info: 'i' };
+
+/** 計畫檢查的排序：沒過的、要注意的先，再來是通過與記錄；同一級照原來的順序。 */
+export function sortedIonChecks(rows: readonly IonCheckRow[]): IonCheckRow[] {
+  const order = { fail: 0, warn: 1, ok: 2, info: 3 } as const;
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => order[a.r.status] - order[b.r.status] || a.i - b.i).map((x) => x.r);
 }

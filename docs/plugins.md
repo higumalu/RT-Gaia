@@ -148,7 +148,7 @@ With `"progress": "poll"` in `execution`, RT-Gaia polls `GET /jobs/{job_id}` ins
 | `RTGAIA_PLUGIN_ARTIFACTS` | `artifacts_dir` | `./artifacts` | Where result files are written and served from |
 | | `ui_dir` | None | Directory served at `/ui/` (for a UI bundle) |
 
-The SDK keeps job state in memory, so a restarted plugin forgets its jobs (RT-Gaia then fails them at their deadline). It never deletes artifacts; clean the directory yourself. It serves `/artifacts/` and `/ui/` without checking the token, so keep the plugin on a network that only RT-Gaia can reach.
+The SDK keeps job state in memory, so a restarted plugin forgets its jobs (RT-Gaia then fails them at their deadline). It never deletes artifacts; clean the directory yourself. When a token is set it checks it on `/artifacts/` too (RT-Gaia sends it when it downloads results); `/ui/` holds only interface code and is served without the token. Keep the plugin on a network that only RT-Gaia can reach anyway.
 
 ### Custom endpoints
 
@@ -164,7 +164,7 @@ async def update_settings(request: Request) -> dict:
     ...
 ```
 
-`require_role` trusts the `X-RTGaia-Actor` and `X-RTGaia-Role` headers, which only RT-Gaia should be able to send. It does not check the bearer token; if other clients can reach the plugin, check the token in your routes too.
+`require_role` reads the `X-RTGaia-Actor` and `X-RTGaia-Role` headers. Anyone who can reach the plugin could send those, so when a token is set it first checks the bearer token (RT-Gaia sends it on proxied requests) and answers 401 without it.
 
 ## Writing a plugin in another language
 
@@ -245,6 +245,10 @@ Your panel receives `api`: `api.state` (a read-only snapshot of the viewer), `ap
 | `api.http.getJson('/jobs/<job_id>')` | Follow it until `done` or `failed` |
 | `api.commands.refreshStructureSets()` and `api.commands.refreshStructures()` | Refresh the structure list when the job is done |
 | `api.http.getJson('/modules/<id>/<path>')` | Call your custom endpoints through RT-Gaia |
+
+A bundle can also register viewer tools (`tools` in `registerModule`) that edit the structure being drawn, as the brush does; see [UI bundles](plugin-contract.md#runtime-api) in the contract and [`examples/plugin-nninteractive`](../examples/plugin-nninteractive/) for a complete one.
+
+From SDK 0.1.3 a bundle can register **commands** (`commands` in `registerModule`): an id such as `myplugin.run`, a description and a JSON Schema for the parameters written for a language model, a function group (`plugins` for most), whether it writes, and `run(args, api)`. Agents in the Agent panel can then use your plugin, under the administrator's permissions for that group. `api.commands.toolContext(viewportId)` gives a command the same context a tool gets (coordinate conversion, `applyPatch` and `endStroke`), so a command can do what a click does; the nnInteractive example registers `nninteractive.point` and `nninteractive.box` this way. Agents outside the viewer (agent keys and MCP, including Autopilot) do not run UI bundles or their commands: they reach your plugin through its HTTP API, `POST /api/v1/plugins/<id>/run`, `/api/v1/jobs/...` and your custom endpoints under `/api/v1/modules/<id>/...` (the `call_api` MCP tool), under the same `plugins` permission. Describe those endpoints in your README so an agent can be told how to use them. nnInteractive is the one plugin the server drives itself for Autopilot runs; its [README](../examples/plugin-nninteractive/README.md#agents) explains what that needs. See [Agents](agent.md).
 
 **Localization.** The viewer's interface is available in Traditional Chinese and English. Write your panel's text in one language and use it as the key, register translations for the other with `registerMessages`, and display text with `t` (SDK `0.1.1` and later; declare `sdkVersion: '^0.1.1'`):
 
@@ -338,6 +342,7 @@ A service that already accepts and returns DICOM, such as an existing segmentati
 | [`examples/plugin-hello-python`](../examples/plugin-hello-python/) | The smallest plugin: an HU threshold turned into one structure. Start here. |
 | [`examples/plugin-hello-ui`](../examples/plugin-hello-ui/) | A UI bundle with a right-sidebar panel and an overlay painter |
 | [`examples/plugin-nnunet`](../examples/plugin-nnunet/) | An nnU-Net-family auto-contouring adapter (TotalSegmentator by default): label picker panel, custom endpoints, local or remote inference, and a fake engine for tests |
+| [`examples/plugin-nninteractive`](../examples/plugin-nninteractive/) | Interactive segmentation with nnInteractive: a viewer tool (points, boxes, lassos, scribbles) that writes into the structure being drawn, one long-running job per session, custom endpoints for the prompts, and a fake engine for tests |
 
 ## Troubleshooting
 

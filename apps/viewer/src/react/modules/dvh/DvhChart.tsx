@@ -33,6 +33,7 @@ import {
   type DvhResponse,
 } from './model';
 import { t } from '../../../core/i18n';
+import { backendMessage } from '../../../core/transport/errors';
 
 const BINS = 200;
 
@@ -151,10 +152,12 @@ export function DvhChart({ api }: ViewerPanelProps): React.JSX.Element {
         })
         .catch((e: unknown) => {
           if (cancelled) return;
-          const msg = e instanceof Error ? e.message : String(e);
-          if (/DOSE_UNITS_UNSUPPORTED|DOSE_SCALING_INVALID/.test(msg)) {
+          // 判斷用原文（錯誤碼在 JSON 裡）、顯示用給人看的那一句
+          const raw = e instanceof Error ? e.message : String(e);
+          const msg = backendMessage(e);
+          if (/DOSE_UNITS_UNSUPPORTED|DOSE_SCALING_INVALID/.test(raw)) {
             setResults({});
-            setUnitProblem(/DOSE_SCALING_INVALID/.test(msg) ? t('這個 RTDOSE 的 DoseGridScaling 不是正的有限值，無法換算成 Gy。') : t('這個劑量的單位不是 Gy（DoseUnits 非 GY），無法計算 DVH。'));
+            setUnitProblem(/DOSE_SCALING_INVALID/.test(raw) ? t('這個 RTDOSE 的 DoseGridScaling 不是正的有限值，無法換算成 Gy。') : t('這個劑量的單位不是 Gy（DoseUnits 非 GY），無法計算 DVH。'));
           } else {
             setError(t('DVH：{msg}', { msg }));
           }
@@ -297,7 +300,7 @@ export function DvhChart({ api }: ViewerPanelProps): React.JSX.Element {
         saveBlob(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }), dvhExportFileName(meta, 'csv', format === 'csv-curves' ? 'curves' : undefined));
       }
     } catch (e) {
-      setError(t('DVH 匯出：{msg}', { msg: e instanceof Error ? e.message : String(e) }));
+      setError(t('DVH 匯出：{msg}', { msg: backendMessage(e) }));
     } finally {
       setExporting(false);
     }

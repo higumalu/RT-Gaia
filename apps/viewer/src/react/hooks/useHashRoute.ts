@@ -11,8 +11,8 @@
 import { useEffect, useState } from 'react';
 
 export type Route = 'viewer' | 'library' | 'login' | 'admin' | 'help' | 'trash' | 'archive' | 'exports';
-export type AdminTab = 'users' | 'audit' | 'nodes' | 'service' | 'plugins';
-export const ADMIN_TABS: readonly AdminTab[] = ['users', 'nodes', 'service', 'plugins', 'audit'];
+export type AdminTab = 'users' | 'audit' | 'nodes' | 'service' | 'plugins' | 'agent' | 'ctcal' | 'devices' | 'beammodel' | 'beamdata' | 'kbp';
+export const ADMIN_TABS: readonly AdminTab[] = ['users', 'nodes', 'service', 'plugins', 'agent', 'ctcal', 'devices', 'beamdata', 'beammodel', 'kbp', 'audit'];
 
 export function routeFromHash(hash: string): Route {
   const path = hash.replace(/^#/, '').replace(/^\//, '');

@@ -198,3 +198,10 @@ def test_varian_default_description_is_english(synth: SynthCase, tmp_path: Path,
         assert not any(w["field"] in ("description", "series_description") for w in done["profile_warnings"])
         _done_g, ds_g = _export(s, {"profile": "generic"})
         assert "結構" in str(ds_g.StructureSetDescription)
+        # 通用 profile 跟送出匯出時的介面語言：英文介面寫英文（以前一律繁中）
+        s._headers["Accept-Language"] = "en"
+        try:
+            _done_e, ds_e = _export(s, {"profile": "generic"})
+        finally:
+            del s._headers["Accept-Language"]
+        assert str(ds_e.StructureSetDescription).isascii() and "ROIs" in str(ds_e.StructureSetDescription)

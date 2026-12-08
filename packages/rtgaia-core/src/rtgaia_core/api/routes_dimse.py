@@ -184,6 +184,8 @@ async def find_node(node_id: str, request: Request, app: AppState = Depends(stat
         raise HTTPException(status_code=422, detail={"code": "BAD_QUERY", "message": str(exc)}) from exc
     except ConnectionError as exc:
         raise HTTPException(status_code=502, detail={"code": "ASSOC_FAILED", "message": str(exc)}) from exc
+    except dimse.DimseStatusError as exc:
+        raise HTTPException(status_code=502, detail={"code": "FIND_FAILED", "message": str(exc)}) from exc
     return {
         "node_id": node_id,
         "level": level,
@@ -212,6 +214,8 @@ async def retrieve_from_node(node_id: str, request: Request, app: AppState = Dep
             "node_id": node.node_id,
             "study_uids": body.get("study_uids") or [],
             "series_uids": body.get("series_uids") or [],
+            # series → study（SERIES 層 retrieve 要帶 StudyInstanceUID；前端從 C-FIND 結果帶過來）
+            "series_study_uids": {str(k): str(v) for k, v in dict(body.get("series_study_uids") or {}).items()},
             "method": method,
         },
         requested_by=actor(request),
@@ -225,7 +229,7 @@ async def _derived_doses_in_send(app: AppState, body: dict[str, Any]) -> list[st
     out: list[str] = []
     if body.get("export_job_id"):
         job = await (await app.job_queue_async()).get(str(body["export_job_id"]))
-        if job is not None and job.request.get("format") == "rtdose":
+        if job is not None and job.request.get("format") in ("rtdose", "rtplan"):
             out.append(str(job.result.get("series_instance_uid") or job.job_id))
     series_uids = {str(u) for u in body.get("series_uids") or []}
     study_uids = {str(u) for u in body.get("study_uids") or []}

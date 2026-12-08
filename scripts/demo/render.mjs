@@ -10,10 +10,16 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { SCENES } from './scenes.mjs';
+import { pathToFileURL } from 'node:url';
 import { CREDITS } from './credits.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, arr) => (a.startsWith('--') ? [...acc, [a.slice(2), arr[i + 1]]] : acc), []));
+/** `--set`：哪一組情境（預設 demo 影片的 scenes.mjs）。 */
+const SCENE_SETS = { validation: './scenes-validation.mjs', physicist: './scenes-physicist.mjs', tutorial: './scenes-tutorial.mjs', techniques: './scenes-techniques.mjs', registration: './scenes-registration.mjs', nninteractive: './scenes-nninteractive.mjs' };
+// `--set validation`：驗證情境的幕（scenes-validation.mjs）；`--lang zh-TW`：中文字型與中文的片頭片尾
+const SET = await import(SCENE_SETS[args.set] ?? (args.set?.endsWith('.mjs') ? pathToFileURL(resolve(args.set)).href : './scenes.mjs'));
+const { DEFAULT_SCENES } = SET;
+const ZH = (args.lang ?? 'en').startsWith('zh');
 const OUT = resolve(args.out ?? '.rtgaia/demo/media');
 const RAW = join(OUT, 'raw');
 const TMP = join(OUT, 'tmp');
@@ -24,7 +30,7 @@ const LOGO = resolve('assets/branding/rt-gaia-icon.png');
 const W = 1920;
 const H = 1080;
 const FPS = 30;
-const FONT = 'Noto Sans';
+const FONT = ZH ? 'Noto Sans CJK TC' : 'Noto Sans';
 const ENCODE = ['-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(FPS)];
 
 const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a.map(String)], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -74,19 +80,29 @@ function card(name, seconds, events, { logo = true } = {}) {
   return out;
 }
 
-const title = () =>
+/**
+ * 片頭、片尾的文字：場景檔可以自己給（`CARDS`；也可以是函式，依這次要接的幕給 —— 一組情境切成好幾支影片時），
+ * 沒給用 demo 影片的。
+ */
+const cards = () =>
+  (typeof SET.CARDS === 'function' ? SET.CARDS(ids) : SET.CARDS) ?? {
+    title: ['RT-Gaia', 'Web-based radiotherapy imaging, contouring, dose calculation and planning research', 'Research software — not a medical device'],
+    ending: ['RT-Gaia', 'Open source · MIT License', CREDITS.join('\n'), 'Research software — not a medical device'],
+  };
+
+const title = (CARDS = cards()) =>
   card('title', 4, [
-    { start: 0.2, end: 4, style: 'Title', text: 'RT-Gaia', tags: '{\\pos(960,560)\\fad(400,300)}' },
-    { start: 0.5, end: 4, style: 'Sub', text: 'Web-based radiotherapy imaging, contouring and review', tags: '{\\pos(960,660)\\fad(400,300)}' },
-    { start: 0.8, end: 4, style: 'Small', text: 'Research software — not a medical device', tags: '{\\pos(960,760)\\fad(400,300)}' },
+    { start: 0.2, end: 4, style: 'Title', text: CARDS.title[0], tags: '{\\pos(960,560)\\fad(400,300)}' },
+    { start: 0.5, end: 4, style: 'Sub', text: CARDS.title[1], tags: '{\\pos(960,660)\\fad(400,300)}' },
+    { start: 0.8, end: 4, style: 'Small', text: CARDS.title[2], tags: '{\\pos(960,760)\\fad(400,300)}' },
   ]);
 
-const ending = () =>
+const ending = (CARDS = cards()) =>
   card('ending', 9, [
-    { start: 0.2, end: 9, style: 'Title', text: 'RT-Gaia', tags: '{\\pos(960,520)\\fad(400,300)}' },
-    { start: 0.5, end: 9, style: 'Sub', text: 'Open source · MIT License', tags: '{\\pos(960,610)\\fad(400,300)}' },
-    { start: 0.8, end: 9, style: 'Small', text: CREDITS.join('\n'), tags: '{\\pos(960,780)\\fad(400,300)}' },
-    { start: 1.0, end: 9, style: 'Small', text: 'Research software — not a medical device', tags: '{\\pos(960,1000)\\fad(400,300)}' },
+    { start: 0.2, end: 9, style: 'Title', text: CARDS.ending[0], tags: '{\\pos(960,520)\\fad(400,300)}' },
+    { start: 0.5, end: 9, style: 'Sub', text: CARDS.ending[1], tags: '{\\pos(960,610)\\fad(400,300)}' },
+    { start: 0.8, end: 9, style: 'Small', text: CARDS.ending[2], tags: '{\\pos(960,780)\\fad(400,300)}' },
+    { start: 1.0, end: 9, style: 'Small', text: CARDS.ending[3], tags: '{\\pos(960,1000)\\fad(400,300)}' },
   ]);
 
 // ── 各幕 ────────────────────────────────────────────────────────────────────
@@ -96,38 +112,58 @@ const SPEED = 6;
 const PLAY = Number(args.play ?? 1.2);
 const size = (file) => execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file]).toString().trim().split(',').map(Number);
 
-/** 一幕的時間軸：字幕、加速段、錄影時間 → 成片時間（加速段壓縮，再整段 PLAY 倍）。 */
+/** 一幕的時間軸：字幕、加速段（可以好幾段，`rec.mark('fast', 'begin', { speed })` 各自的倍數）、錄影時間 → 成片時間。 */
 function timeline(id) {
   const raw = join(RAW, `${id}.mkv`);
   if (!existsSync(raw)) throw new Error(`沒有錄好的幕：${raw}（先跑 record.mjs --scenes ${id}）`);
   const all = JSON.parse(readFileSync(join(RAW, `${id}.cues.json`), 'utf8'));
   const cues = all.filter((c) => c.text);
-  const begin = all.find((c) => c.mark === 'fast' && c.edge === 'begin')?.t;
-  const end = all.find((c) => c.mark === 'fast' && c.edge === 'end')?.t;
-  const fast = begin !== undefined && end !== undefined && end > begin;
-  const map = (t) => (!fast || t <= begin ? t : t <= end ? begin + (t - begin) / SPEED : begin + (end - begin) / SPEED + (t - end)) / PLAY;
+  const fasts = [];
+  let open = null;
+  for (const c of all.filter((x) => x.mark === 'fast')) {
+    if (c.edge === 'begin') open = c;
+    else if (open && c.t > open.t) {
+      fasts.push({ begin: open.t, end: c.t, speed: open.speed ?? SPEED });
+      open = null;
+    }
+  }
+  const map = (t) => {
+    let out = t;
+    for (const f of fasts) if (t > f.begin) out -= (Math.min(t, f.end) - f.begin) * (1 - 1 / f.speed);
+    return out / PLAY;
+  };
   const rawLen = duration(raw);
-  return { raw, cues, begin, end, fast, map, rawLen, len: map(rawLen) };
+  return { raw, cues, fasts, map, rawLen, len: map(rawLen) };
 }
 
 function scene(id) {
-  const { raw, cues, begin, end, fast, map, rawLen, len } = timeline(id);
+  const { raw, cues, fasts, map, rawLen, len } = timeline(id);
   const [w, h] = size(raw);
   const phone = w < W; // 手機那一幕錄的是窄螢幕：放在畫面中間，字幕放旁邊
   const ass = join(TMP, `${id}.ass`);
   assFile(ass, [
     ...cues.map((c) => ({ start: map(c.start), end: Math.min(map(c.end ?? rawLen), len - 0.1), text: c.text, ...(phone ? { style: 'Side' } : {}) })),
-    ...(fast ? [{ start: map(begin), end: map(end), style: 'Badge', text: `▶▶ sped up ×${SPEED}`, tags: '{\\fad(120,120)}' }] : []),
+    ...fasts.map((f) => ({ start: map(f.begin), end: map(f.end), style: 'Badge', text: ZH ? `▶▶ 加速 ×${f.speed}` : `▶▶ sped up ×${f.speed}`, tags: '{\\fad(120,120)}' })),
   ]);
   const steps = [];
+  const inputs = ['-i', raw];
   let label = '0:v';
-  if (fast) {
-    steps.push(
-      `[0:v]trim=0:${begin},setpts=PTS-STARTPTS[s0]`,
-      `[0:v]trim=${begin}:${end},setpts=(PTS-STARTPTS)/${SPEED}[s1]`,
-      `[0:v]trim=${end},setpts=PTS-STARTPTS[s2]`,
-      '[s0][s1][s2]concat=n=3:v=1[cat]',
-    );
+  if (fasts.length) {
+    // 正常段與加速段各用一個輸入（-ss／-to 直接跳過去）：同一個輸入切好幾段的話，ffmpeg 要把前一段的影格全部
+    // 留在記憶體裡等後面接上（40 分鐘的加速段會把記憶體吃光）
+    const parts = [];
+    let t = 0;
+    for (const f of fasts) {
+      parts.push({ from: t, to: f.begin, speed: 1 }, { from: f.begin, to: f.end, speed: f.speed });
+      t = f.end;
+    }
+    parts.push({ from: t, to: null, speed: 1 });
+    inputs.length = 0;
+    parts.forEach((p, i) => {
+      inputs.push('-ss', p.from.toFixed(3), ...(p.to !== null ? ['-to', p.to.toFixed(3)] : []), '-i', raw);
+      steps.push(`[${i}:v]setpts=(PTS-STARTPTS)/${p.speed}[p${i}]`);
+    });
+    steps.push(`${parts.map((_, i) => `[p${i}]`).join('')}concat=n=${parts.length}:v=1[cat]`);
     label = 'cat';
   }
   if (PLAY !== 1) {
@@ -142,7 +178,7 @@ function scene(id) {
   }
   steps.push(`[${label}]ass=${ass},fade=t=in:st=0:d=0.35,fade=t=out:st=${(len - 0.4).toFixed(2)}:d=0.4[v]`);
   const out = join(TMP, `${id}.mp4`);
-  ff('-i', raw, '-filter_complex', steps.join(';'), '-map', '[v]', ...ENCODE, out);
+  ff(...inputs, '-filter_complex', steps.join(';'), '-map', '[v]', ...ENCODE, out);
   return out;
 }
 
@@ -152,7 +188,7 @@ function concat(parts, out) {
   ff('-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out);
 }
 
-const ids = args.scenes ? args.scenes.split(',') : SCENES.map((x) => x.id);
+const ids = args.scenes ? args.scenes.split(',') : DEFAULT_SCENES;
 const rendered = ids.map((id) => {
   console.log(`幕 ${id}`);
   const file = scene(id);
@@ -165,14 +201,18 @@ console.log(`完成：${final}（${duration(final).toFixed(1)} s）；短片在 
 
 // ── README 用（`--readme docs/assets/demo`）──────────────────────────────────
 // GitHub 的 README 只會內嵌播放「網頁上傳的附件」，repo 裡的 mp4 用 <video> 不會顯示 → README 放會動的預覽（GIF），點了開完整影片。
-/** 預覽的片段：[幕, 第幾段字幕, 從那段的 'start' 或 'end' 起算, 位移（成片秒）, 長度]。用字幕定位，重錄後不用重調。 */
+/** 預覽的片段：[幕, 第幾段字幕（負數從最後數）, 從那段的 'start' 或 'end' 起算, 位移（成片秒）, 長度]。用字幕定位，重錄後不用重調。 */
 const PREVIEW = [
   ['contour', 1, 'end', -3.6, 3.6], // 閾值筆刷畫下去
   ['dose', 2, 'start', 2.0, 3.0], // DVH 出現
   ['4d', 0, 'start', 0.2, 3.0], // 呼吸相位播放
-  ['plan', 1, 'start', 0.2, 4.0], // BEV 控制點播放
-  ['3d', 0, 'start', 0.5, 4.2], // 3D 旋轉
-  ['plugin', 1, 'start', 0.1, 3.5], // AI 結果出現
+  ['plan', 1, 'start', 0.2, 3.5], // BEV 控制點播放
+  ['3d', 0, 'start', 0.5, 3.5], // 3D 旋轉
+  ['plugin', 1, 'start', 0.1, 3.0], // AI 結果出現
+  ['dosecalc-plan', 4, 'start', 1.0, 3.0], // γ 結果
+  ['agent', 3, 'start', 0.2, 3.0], // Agent 列出 ROI
+  ['agent-run', 0, 'end', 0.3, 4.5], // Agent 圈（快轉）
+  ['agent-result', -2, 'start', 0.2, 3.5], // Agent 做的計畫的劑量
 ];
 if (args.readme) {
   const dir = resolve(args.readme);
@@ -183,7 +223,7 @@ if (args.readme) {
   const parts = [];
   PREVIEW.forEach(([id, n, edge, offset, len], i) => {
     const { cues, map } = timeline(id);
-    const cue = cues[n];
+    const cue = cues.at(n); // 負數從最後一段數（Agent 那幾幕的字幕段數看執行結果）
     if (cue === undefined) throw new Error(`預覽：${id} 沒有第 ${n} 段字幕`);
     const at = Math.max(0, map(edge === 'start' ? cue.start : cue.end) + offset);
     inputs.push('-ss', at.toFixed(2), '-t', String(len), '-i', join(CLIPS, `${id}.mp4`));

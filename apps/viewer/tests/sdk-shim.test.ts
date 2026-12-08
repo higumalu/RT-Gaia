@@ -22,8 +22,9 @@ describe('plugin SDK shim', () => {
     expect(names).toEqual(Object.keys(sdk).sort());
   });
 
-  it('0.1.1：介面語言的函式是 SDK 的一部分', () => {
-    expect(sdk.SDK_VERSION).toBe('0.1.1');
-    for (const name of ['registerMessages', 't', 'msg', 'getLang'] as const) expect(typeof sdk[name]).toBe('function');
+  it('0.1.1 起：介面語言的函式是 SDK 的一部分；0.1.3 起：指令層', () => {
+    expect(sdk.SDK_VERSION).toBe('0.1.3');
+    for (const name of ['registerMessages', 't', 'msg', 'getLang', 'registerCommand', 'listCommands', 'runCommand'] as const) expect(typeof sdk[name]).toBe('function');
+    expect(typeof sdk.CommandError).toBe('function');
   });
 });

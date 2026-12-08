@@ -348,3 +348,20 @@ def test_sub_steps_do_not_write_the_queue() -> None:
     asyncio.run(jobs._progress(app, child, "stage", 5))
     asyncio.run(jobs._progress(app, send, "associate", 5))
     assert queue.jobs == {}
+
+
+@pytest.mark.parametrize("kind", _queues())
+def test_long_phase_does_not_fail_the_job(kind: str) -> None:
+    """`job.phase` 的欄位是 32 字：擬合工作曾經寫進「階段：成分 條件」整串（到 120 字）→ Postgres 拒絕寫入、
+    工作一定失敗。寫進資料庫時截斷，不讓整個工作失敗。"""
+
+    async def body(queue: Any) -> None:
+        app = _App(queue)
+        await queue.enqueue(new_job("case_1", "export", {}, requested_by="u"))
+        job = await queue.claim("w1")
+        await jobs._progress(app, job, "fitting:" + "demo-6xfff~primary 400x400@900/jaw[50,100,200]+y " * 3, 50)
+        got = await queue.get(job.job_id)
+        limit = 32 if kind == "db" else 999
+        assert got.percent == 50 and got.phase.startswith("fitting:") and len(got.phase) <= limit
+
+    asyncio.run(_with_queue(kind, body))

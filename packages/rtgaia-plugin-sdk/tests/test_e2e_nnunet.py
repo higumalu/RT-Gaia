@@ -42,6 +42,17 @@ def test_local_fake_all_and_subset(nnunet) -> None:
         assert not report.ok and report.done and "unknown structures" in (report.done.get("error") or "")
 
 
+def test_output_on_another_grid_is_resampled_to_the_input(nnunet, monkeypatch) -> None:
+    """推論服務回的 labelmap 停在自己的粗網格（沒取樣回輸入網格）→ plugin 最近鄰取樣回輸入網格，宿主收得下。
+    以前只比形狀：形狀不同直接失敗。"""
+    monkeypatch.setenv("RTGAIA_SEG_FAKE_DOWNSAMPLE", "2")
+    with Served(nnunet) as s:
+        report = run_check(s.url, timeout_s=60, params={"structures": ["Fake_Body"]})
+    assert report.ok, report.render()
+    body = next(a for a in report.accepted if a["kind"] == "structure")
+    assert body["name"] == "Fake_Body" and body["voxels"] > 0
+
+
 def test_settings_role_guard_and_validation(nnunet) -> None:
     with Served(nnunet) as s:
         assert httpx.get(f"{s.url}/settings").status_code == 403  # 沒經宿主
@@ -82,3 +93,14 @@ def test_remote_mode_forwards_to_server(nnunet, tmp_path) -> None:
         assert [a["name"] for a in report.accepted if a["kind"] == "structure"] == ["Fake_Body"]
         assert report.audits and report.audits[0]["payload"]["mode"] == "remote"
     os.environ.pop("RTGAIA_SEG_REMOTE_TOKEN", None)
+
+
+def test_totalsegmentator_weights_license_follows_the_task(nnunet) -> None:
+    """`total` 上游列為任何用途都可（Apache-2.0）；其他任務標成要查授權、可能只限非商業（管理頁會提醒）。"""
+    import engine
+
+    assert engine.totalseg_weights_license("total") == "Apache-2.0"
+    other = engine.totalseg_weights_license("tissue_types")
+    assert "tissue_types" in other and "non-commercial" in other
+    weights = next(x for x in engine.TotalSegEngine.soup if x["kind"] == "model-weights")
+    assert weights["license"] == engine.totalseg_weights_license(engine.TOTALSEG_TASK)

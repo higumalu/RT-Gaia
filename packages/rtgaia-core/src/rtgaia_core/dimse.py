@@ -1,6 +1,7 @@
 """DIMSE。
 
-* **SCU**（我方發起）：`echo`、`find`（Study Root C-FIND）、`store`（C-STORE 逐檔）、`move`（C-MOVE 到我方 SCP）、
+* **SCU**（我方發起）：`echo`、`find`（C-FIND：study／series 層 Study Root、patient 層 Patient Root）、
+  `store`（C-STORE 逐檔）、`move`（C-MOVE 到我方 SCP）、
   `get`（C-GET：資料在同一條 association 回來，寫進暫存區）。
   全是同步阻塞的 pynetdicom 呼叫 —— 在 worker job 或 `to_thread` 跑。
 * **SCP**（我方接收）：`ReceiveServer`：每條 association 一個暫存目錄，收到的 instance 寫檔、回 success；
@@ -53,6 +54,8 @@ ACCEPTED_SOP_CLASSES: dict[str, str] = {
     "1.2.840.10008.5.1.4.1.1.481.3": "RT Structure Set Storage",
     "1.2.840.10008.5.1.4.1.1.481.2": "RT Dose Storage",
     "1.2.840.10008.5.1.4.1.1.481.5": "RT Plan Storage",
+    "1.2.840.10008.5.1.4.1.1.481.8": "RT Ion Plan Storage",
+    "1.2.840.10008.5.1.4.1.1.481.9": "RT Ion Beams Treatment Record Storage",
     "1.2.840.10008.5.1.4.1.1.66.1": "Spatial Registration Storage",
     "1.2.840.10008.5.1.4.1.1.66.3": "Deformable Spatial Registration Storage",
     "1.2.840.10008.5.1.4.1.1.7": "Secondary Capture Image Storage",
@@ -407,19 +410,38 @@ FIND_MAX_RESULTS = 500
 
 
 def find(node: Node, level: str, query: dict[str, Any], *, max_results: int = FIND_MAX_RESULTS) -> list[dict[str, Any]]:
-    """Study Root C-FIND。`level` ∈ patient|study|series；`query` 的鍵是 DICOM 關鍵字（例：PatientID、StudyDate）。"""
+    """C-FIND。`level` ∈ patient|study|series；`query` 的鍵是 DICOM 關鍵字（例：PatientID、StudyDate）。
+
+    study／series 層走 Study Root；patient 層走 Patient Root（Study Root 沒有 PATIENT 層，PS3.4 C.6.2）。"""
     return find_capped(node, level, query, max_results=max_results)[0]
+
+
+class DimseStatusError(RuntimeError):
+    """對方回了失敗（或取消）的最終狀態。`status` 是狀態碼（例：0xA700）。"""
+
+    def __init__(self, message: str, status: int | None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def find_capped(
     node: Node, level: str, query: dict[str, Any], *, max_results: int = FIND_MAX_RESULTS
 ) -> tuple[list[dict[str, Any]], bool]:
-    """同 `find`，另回「是不是被截斷了」：收到 `max_results` 筆就送 C-CANCEL。"""
-    from pynetdicom.sop_class import StudyRootQueryRetrieveInformationModelFind
+    """同 `find`，另回「是不是被截斷了」：收到 `max_results` 筆就送 C-CANCEL。
+
+    對方的最終狀態不是 Success（截斷時是 Cancel）→ `DimseStatusError`；沒有最終回應（逾時、中斷）→ `ConnectionError`。
+    """
+    from pynetdicom.sop_class import (
+        PatientRootQueryRetrieveInformationModelFind,
+        StudyRootQueryRetrieveInformationModelFind,
+    )
 
     level = level.lower()
     if level not in _FIND_KEYS:
         raise ValueError("level 必須是 patient／study／series")
+    model = StudyRootQueryRetrieveInformationModelFind
+    if level == "patient":
+        model = PatientRootQueryRetrieveInformationModelFind
     ds = Dataset()
     ds.QueryRetrieveLevel = {"patient": "PATIENT", "study": "STUDY", "series": "SERIES"}[level]
     for key in _FIND_KEYS[level]:
@@ -428,32 +450,59 @@ def find_capped(
         if hasattr(ds, key) or key in _FIND_KEYS[level]:
             setattr(ds, key, value)
     ae = _ae(node.our_calling_aet)
-    _request(ae, node, StudyRootQueryRetrieveInformationModelFind)
+    _request(ae, node, model)
     assoc = _associate(ae, node)
     if not assoc.is_established:
         raise ConnectionError("association 失敗")
     out: list[dict[str, Any]] = []
     truncated = False
+    final: int | None = None
     msg_id = 1
     try:
-        for status, identifier in assoc.send_c_find(ds, StudyRootQueryRetrieveInformationModelFind, msg_id=msg_id):
+        for status, identifier in assoc.send_c_find(ds, model, msg_id=msg_id):
             if status is None:
                 break
-            if int(status.Status) in (0xFF00, 0xFF01) and identifier is not None:
-                if len(out) >= max_results:
-                    if not truncated:
-                        truncated = True
-                        cx = next(
-                            c
-                            for c in assoc.accepted_contexts
-                            if str(c.abstract_syntax) == str(StudyRootQueryRetrieveInformationModelFind)
-                        )
-                        assoc.send_c_cancel(msg_id, cx.context_id)
-                    continue  # 取消送出後還在路上的結果丟掉，等對方的最後狀態（Cancel 0xFE00）
-                out.append({k: _plain(identifier.get(k)) for k in _FIND_KEYS[level] if k in identifier})
+            code = int(status.Status)
+            if code not in (0xFF00, 0xFF01):
+                final = code
+                continue
+            if identifier is None:
+                continue
+            if len(out) >= max_results:
+                if not truncated:
+                    truncated = True
+                    cx = next(c for c in assoc.accepted_contexts if str(c.abstract_syntax) == str(model))
+                    assoc.send_c_cancel(msg_id, cx.context_id)
+                continue  # 取消送出後還在路上的結果丟掉，等對方的最後狀態（Cancel 0xFE00）
+            out.append({k: _plain(identifier.get(k)) for k in _FIND_KEYS[level] if k in identifier})
     finally:
         assoc.release()
+    if final is None:
+        raise ConnectionError("C-FIND 沒有收到最終回應（逾時或連線中斷）")
+    if not (final == 0x0000 or (truncated and final == 0xFE00)):
+        hint = _status_hint(final)
+        message = f"C-FIND 失敗：對方回 0x{final:04X}（{hint}）" if hint else f"C-FIND 失敗：對方回 0x{final:04X}"
+        raise DimseStatusError(message, final)
     return out, truncated
+
+
+def _status_hint(code: int) -> str:
+    """常見失敗狀態的說明（PS3.4 C.4.1.1.4、C.4.2.1.5、C.4.3.1.4）。"""
+    if code == 0xA700:
+        return "對方資源不足"
+    if code in (0xA701, 0xA702):
+        return "對方資源不足，無法執行子操作"
+    if code == 0xA801:
+        return "對方不認得 move destination：要在對方登錄我方 AE Title"
+    if code == 0xA900:
+        return "查詢條件不符合資訊模型"
+    if code == 0xFE00:
+        return "已取消"
+    if code == 0x0122:
+        return "對方不支援這個資訊模型"
+    if 0xC000 <= code <= 0xCFFF:
+        return "對方無法處理"
+    return ""
 
 
 def _plain(v: Any) -> Any:
@@ -498,34 +547,92 @@ def store(node: Node, paths: list[Path], *, on_progress: Callable[[int, int], No
     return {"sent": sent, "failed": failed, "total": len(paths)}
 
 
-def move(node: Node, *, study_uids: list[str], series_uids: list[str], destination_aet: str) -> dict[str, Any]:
-    """C-MOVE：請對方把資料送到 `destination_aet`（我方 SCP，對方要先登錄它）。回對方的 completed／failed 計數。"""
+def _drain_retrieve(responses: Any) -> tuple[int | None, int, int, int]:
+    """C-MOVE／C-GET 的回應串 → (最終狀態, completed, failed, warning)。
+
+    計數取最終回應的（沒有就用最後一個 pending 的）。"""
+    final: int | None = None
+    completed = failed = warning = 0
+    for status, _ in responses:
+        if status is None:
+            break
+        completed = int(getattr(status, "NumberOfCompletedSuboperations", None) or completed)
+        failed = int(getattr(status, "NumberOfFailedSuboperations", None) or failed)
+        warning = int(getattr(status, "NumberOfWarningSuboperations", None) or warning)
+        code = int(status.Status)
+        if code not in (0xFF00, 0xFF01):
+            final = code
+    return final, completed, failed, warning
+
+
+def _retrieve_result(op: str, outcomes: list[tuple[int | None, int, int, int]]) -> dict[str, Any]:
+    """每個 identifier 的結果加總；`error` 不是 None ＝ 這次拉回算失敗（對方拒絕、取消、沒回應，或子操作全部失敗）。
+
+    0xB000（部分子操作失敗）只要有成功的就不算失敗，`failed` 照實回。"""
+    completed = sum(o[1] for o in outcomes)
+    failed = sum(o[2] for o in outcomes)
+    warning = sum(o[3] for o in outcomes)
+    statuses = [None if o[0] is None else f"0x{o[0]:04X}" for o in outcomes]
+    error: str | None = None
+    for code, done, bad, _ in outcomes:
+        if code is None:
+            error = f"{op} 沒有收到最終回應（逾時或連線中斷）"
+        elif code == 0xB000 and done == 0 and bad > 0:
+            error = f"{op} 的子操作全部失敗（{bad} 個）"
+        elif code not in (0x0000, 0xB000):
+            hint = _status_hint(code)
+            error = f"{op} 失敗：對方回 0x{code:04X}（{hint}）" if hint else f"{op} 失敗：對方回 0x{code:04X}"
+        if error:
+            break
+    return {"completed": completed, "failed": failed, "warning": warning, "statuses": statuses, "error": error}
+
+
+def move(
+    node: Node,
+    *,
+    study_uids: list[str],
+    series_uids: list[str],
+    destination_aet: str,
+    series_study_uids: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """C-MOVE：請對方把資料送到 `destination_aet`（我方 SCP，對方要先登錄它）。
+
+    回對方的 completed／failed／warning（各 identifier 加總）、每個 identifier 的最終狀態，
+    與 `error`（見 `_retrieve_result`）。"""
     from pynetdicom.sop_class import StudyRootQueryRetrieveInformationModelMove
 
+    identifiers = _retrieve_identifiers(study_uids, series_uids, series_study_uids)
     ae = _ae(node.our_calling_aet)
     _request(ae, node, StudyRootQueryRetrieveInformationModelMove)
     assoc = _associate(ae, node)
     if not assoc.is_established:
         raise ConnectionError("association 失敗")
-    completed = failed = warning = 0
+    outcomes = []
     try:
-        for ds in _retrieve_identifiers(study_uids, series_uids):
-            for status, _ in assoc.send_c_move(ds, destination_aet, StudyRootQueryRetrieveInformationModelMove):
-                if status is None:
-                    break
-                completed = int(getattr(status, "NumberOfCompletedSuboperations", completed) or completed)
-                failed = int(getattr(status, "NumberOfFailedSuboperations", failed) or failed)
-                warning = int(getattr(status, "NumberOfWarningSuboperations", warning) or warning)
+        for ds in identifiers:
+            outcomes.append(
+                _drain_retrieve(assoc.send_c_move(ds, destination_aet, StudyRootQueryRetrieveInformationModelMove))
+            )
     finally:
         assoc.release()
-    return {"completed": completed, "failed": failed, "warning": warning}
+    return _retrieve_result("C-MOVE", outcomes)
 
 
-def get(node: Node, *, study_uids: list[str], series_uids: list[str], out_dir: Path) -> dict[str, Any]:
-    """C-GET：資料在同一條 association 回來（我方當 storage SCP 角色），寫進 `out_dir`。"""
+def get(
+    node: Node,
+    *,
+    study_uids: list[str],
+    series_uids: list[str],
+    out_dir: Path,
+    series_study_uids: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """C-GET：資料在同一條 association 回來（我方當 storage SCP 角色），寫進 `out_dir`。
+
+    失敗（`error`）時已經收到的檔照樣留在 `out_dir`，由呼叫端決定要不要匯入。"""
     from pynetdicom import StoragePresentationContexts, build_role, evt
     from pynetdicom.sop_class import StudyRootQueryRetrieveInformationModelGet
 
+    identifiers = _retrieve_identifiers(study_uids, series_uids, series_study_uids)
     out_dir.mkdir(parents=True, exist_ok=True)
     received: list[str] = []
 
@@ -546,20 +653,22 @@ def get(node: Node, *, study_uids: list[str], series_uids: list[str], out_dir: P
     assoc = _associate(ae, node, ext_neg=roles, evt_handlers=[(evt.EVT_C_STORE, on_store)])
     if not assoc.is_established:
         raise ConnectionError("association 失敗")
-    completed = failed = 0
+    outcomes = []
     try:
-        for ds in _retrieve_identifiers(study_uids, series_uids):
-            for status, _ in assoc.send_c_get(ds, StudyRootQueryRetrieveInformationModelGet):
-                if status is None:
-                    break
-                completed = int(getattr(status, "NumberOfCompletedSuboperations", completed) or completed)
-                failed = int(getattr(status, "NumberOfFailedSuboperations", failed) or failed)
+        for ds in identifiers:
+            outcomes.append(_drain_retrieve(assoc.send_c_get(ds, StudyRootQueryRetrieveInformationModelGet)))
     finally:
         assoc.release()
-    return {"completed": completed, "failed": failed, "received": len(received), "dir": str(out_dir)}
+    result = _retrieve_result("C-GET", outcomes)
+    result.pop("warning")
+    return {**result, "received": len(received), "dir": str(out_dir)}
 
 
-def _retrieve_identifiers(study_uids: list[str], series_uids: list[str]) -> list[Dataset]:
+def _retrieve_identifiers(
+    study_uids: list[str], series_uids: list[str], series_study_uids: dict[str, str] | None = None
+) -> list[Dataset]:
+    """Study Root 的 retrieve identifier。SERIES 層要帶上層的 StudyInstanceUID（PS3.4 C.4.2.2.1 的 unique key 階層）：
+    `series_study_uids` 給 series → study；沒給的照舊只帶 SeriesInstanceUID（不少 PACS 也接受，但不保證）。"""
     out: list[Dataset] = []
     for uid in study_uids:
         ds = Dataset()
@@ -569,6 +678,9 @@ def _retrieve_identifiers(study_uids: list[str], series_uids: list[str]) -> list
     for uid in series_uids:
         ds = Dataset()
         ds.QueryRetrieveLevel = "SERIES"
+        study = (series_study_uids or {}).get(uid)
+        if study:
+            ds.StudyInstanceUID = study
         ds.SeriesInstanceUID = uid
         out.append(ds)
     if not out:

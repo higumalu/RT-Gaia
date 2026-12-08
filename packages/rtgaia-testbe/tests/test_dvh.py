@@ -57,6 +57,20 @@ def test_trilinear_sample_exact_at_voxel_centers_and_linear_between() -> None:
     assert inside.tolist() == [True, True, True, False] and vals[3] == 0.0
 
 
+def test_trilinear_sample_skips_nan_neighbours() -> None:
+    """劑量運算結果的空氣是 NaN：只用有值的鄰居加權；八個鄰居都是 NaN 才是 NaN（不是整點當成網格外）。"""
+    vol = np.arange(2 * 2 * 2, dtype=np.float32).reshape(2, 2, 2)  # v = 4k + 2j + i
+    vol[0, 0, 0] = np.nan
+    vals, inside = trilinear_sample(vol, np.array([[0.5, 0.0, 0.0], [1.0, 0.0, 0.0], [0.5, 0.5, 0.5]]))
+    assert vals[0] == 1.0, "一邊是空氣：用另一邊"
+    assert vals[1] == 1.0, "剛好在有值的體素上：不受空氣影響"
+    assert vals[2] == pytest.approx(sum(range(1, 8)) / 7), "中心：其他七個平均"
+    assert inside.all()
+    air = np.full((2, 2, 2), np.nan, dtype=np.float32)
+    v2, in2 = trilinear_sample(air, np.array([[0.5, 0.5, 0.5]]))
+    assert np.isnan(v2[0]) and in2[0], "全是空氣 → NaN（呼叫端當成沒有劑量）"
+
+
 def test_cumulative_dvh_is_percent_volume_at_or_above_edge() -> None:
     d = np.array([1.0, 2.0, 3.0, 4.0])
     cum = cumulative_dvh(d, np.array([0.0, 1.0, 2.5, 4.0, 5.0]))

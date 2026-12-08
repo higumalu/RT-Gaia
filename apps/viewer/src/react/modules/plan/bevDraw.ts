@@ -6,7 +6,7 @@
  * 只畫計畫內容，不是照射模擬。
  */
 
-import { apertureAreaCm2, apertureOutline, apertureRects, bevGridStepMm, jawRect, mlcLayers, type BeamDevice, type DrrContour, type ControlPoint, type MlcLayer, type Rect } from './model';
+import { apertureAreaCm2, apertureOutline, apertureRects, bevGridStepMm, jawRect, mlcLayers, polygonAreaCm2, type Applicator, type BeamDevice, type DrrContour, type ControlPoint, type MlcLayer, type Rect, type SpotMap } from './model';
 import { t } from '../../../core/i18n';
 
 export const BEV_COLORS = {
@@ -21,6 +21,8 @@ export const BEV_COLORS = {
   text: '#e5e7eb',
   muted: '#9aa0a6',
   iso: '#f4c542',
+  applicator: '#7fd1c7',
+  flagged: '#ff4d4f',
 } as const;
 
 export interface BevDrawInput {
@@ -40,6 +42,24 @@ export interface BevDrawInput {
   readonly contours?: readonly DrrContour[] | undefined;
   /** 葉片的不透明度倍率（0–1，預設 1）。 */
   readonly leafOpacity?: number | undefined;
+  /** 電子的 cutout 輪廓（等中心平面 mm）：有的話開口就是它（jaw 只是施源器設定的位置）。 */
+  readonly cutout?: readonly (readonly [number, number])[] | null | undefined;
+  /** 電子施源器（畫開口的虛線框）。 */
+  readonly applicator?: Applicator | null | undefined;
+  /** 質子 PBS：這一層的 spot map（畫點，面積 ∝ 權重）與能量；有的話不畫開口。 */
+  readonly spots?: { readonly spots: SpotMap; readonly energy: number | null } | null | undefined;
+  /** 照射記錄：這一層超標的 spot（計畫位置畫紅圈，有記錄位置再畫一條線到實際位置；漏照的畫虛線圈）。 */
+  readonly flagged?: readonly FlaggedSpotMark[] | undefined;
+  /** 左下角的字（給了就取代開口面積；還沒有開口的射束用）。 */
+  readonly footer?: string | undefined;
+}
+
+export interface FlaggedSpotMark {
+  readonly x: number | null;
+  readonly y: number | null;
+  readonly xd: number | null;
+  readonly yd: number | null;
+  readonly reasons: readonly string[];
 }
 
 /** 葉片本體（從場邊到葉尖）的矩形：A 側在 −、B 側在 +；只畫場內的部分。 */
@@ -153,21 +173,87 @@ export function drawBev(ctx: CanvasRenderingContext2D, width: number, height: nu
     }
   }
 
-  // 開口
-  const rects = apertureRects(cp, devices, only);
-  // 開口：沒有 DRR 時半透明黃色填滿；有 DRR 時不填（看得到解剖）。兩種都只描外框（相鄰葉片帶共用的邊不畫）
-  if (!input.background) {
+  // 質子 PBS：spot map（每點面積 ∝ 權重，最大的半徑 3 mm）
+  const sp = input.spots?.spots;
+  if (sp) {
+    const wmax = Math.max(...sp.weights, 1e-12);
     ctx.fillStyle = BEV_COLORS.aperture;
-    for (const r of rects) ctx.fillRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+    ctx.strokeStyle = BEV_COLORS.apertureEdge;
+    ctx.lineWidth = 0.8 * px;
+    sp.xy.forEach(([x, y], k) => {
+      const w = sp.weights[k] ?? 0;
+      if (w <= 0) return;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(0.6 * px, 3 * Math.sqrt(w / wmax)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
   }
-  ctx.strokeStyle = BEV_COLORS.apertureEdge;
-  ctx.lineWidth = (input.background ? 1.6 : 1.2) * px;
-  ctx.beginPath();
-  for (const [x1, y1, x2, y2] of apertureOutline(rects)) {
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
+  // 照射記錄：超標的 spot
+  for (const f of input.flagged ?? []) {
+    const x = f.x ?? f.xd;
+    const y = f.y ?? f.yd;
+    if (x === null || y === null) continue;
+    ctx.strokeStyle = BEV_COLORS.flagged;
+    ctx.lineWidth = 1.5 * px;
+    ctx.setLineDash(f.reasons.includes('missing') ? [3 * px, 2 * px] : []);
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(3.5, 4 * px), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (f.x !== null && f.y !== null && f.xd !== null && f.yd !== null) {
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.xd, f.yd);
+      ctx.stroke();
+      ctx.fillStyle = BEV_COLORS.flagged;
+      ctx.beginPath();
+      ctx.arc(f.xd, f.yd, Math.max(0.8, 1.5 * px), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  ctx.stroke();
+  // 開口
+  const cutout = input.cutout && input.cutout.length >= 3 ? input.cutout : null;
+  const rects = cutout || sp ? [] : apertureRects(cp, devices, only);
+  // 開口：沒有 DRR 時半透明黃色填滿；有 DRR 時不填（看得到解剖）。兩種都只描外框（相鄰葉片帶共用的邊不畫）
+  if (cutout) {
+    ctx.beginPath();
+    ctx.moveTo(cutout[0]![0], cutout[0]![1]);
+    for (const [x, y] of cutout.slice(1)) ctx.lineTo(x, y);
+    ctx.closePath();
+    if (!input.background) {
+      ctx.fillStyle = BEV_COLORS.aperture;
+      ctx.fill();
+    }
+    ctx.strokeStyle = BEV_COLORS.apertureEdge;
+    ctx.lineWidth = (input.background ? 1.6 : 1.2) * px;
+    ctx.stroke();
+  } else {
+    if (!input.background) {
+      ctx.fillStyle = BEV_COLORS.aperture;
+      for (const r of rects) ctx.fillRect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+    }
+    ctx.strokeStyle = BEV_COLORS.apertureEdge;
+    ctx.lineWidth = (input.background ? 1.6 : 1.2) * px;
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of apertureOutline(rects)) {
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+  }
+  // 施源器的開口（點線）
+  const opening = input.applicator?.opening_mm;
+  if (opening) {
+    ctx.setLineDash([1.5 * px, 2.5 * px]);
+    ctx.strokeStyle = BEV_COLORS.applicator;
+    ctx.lineWidth = 1.4 * px;
+    ctx.beginPath();
+    if (input.applicator.shape === 'circle') ctx.ellipse(0, 0, opening[0] / 2, opening[1] / 2, 0, 0, Math.PI * 2);
+    else ctx.rect(-opening[0] / 2, -opening[1] / 2, opening[0], opening[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // jaw（虛線）
   const jaw = jawRect(cp);
@@ -233,14 +319,19 @@ export function drawBev(ctx: CanvasRenderingContext2D, width: number, height: nu
   ctx.textAlign = 'right';
   ctx.fillText(width >= 240 ? `${t('准直器')} ${colText}` : colText, width - 6, dy + dialR + 9);
 
-  const areaCm2 = apertureAreaCm2(rects);
+  const areaCm2 = cutout ? polygonAreaCm2(cutout) : apertureAreaCm2(rects);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = BEV_COLORS.text;
   if (input.title) ctx.fillText(input.title, 8, 6);
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = BEV_COLORS.apertureEdge;
-  ctx.fillText(t('開口 {area} cm²', { area: areaCm2.toFixed(1) }), 8, height - 6);
+  if (sp) {
+    const n = sp.weights.filter((w) => w > 0).length;
+    const e = input.spots?.energy;
+    const flagged = input.flagged?.length ? ` · ${t('{n} 個超標', { n: input.flagged.length })}` : '';
+    ctx.fillText((e != null ? t('{n} 個 spot · {e} MeV', { n, e: +e.toFixed(1) }) : t('{n} 個 spot', { n })) + flagged, 8, height - 6);
+  } else ctx.fillText(input.footer ?? t('開口 {area} cm²', { area: areaCm2.toFixed(1) }), 8, height - 6);
   ctx.restore();
   return { areaCm2 };
 }

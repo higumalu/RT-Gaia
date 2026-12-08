@@ -132,7 +132,9 @@ export function RemotePull(props: { onImported: () => void }): React.JSX.Element
     setError(null);
     try {
       const method = retrieveMethod(node);
-      let j = await dimseApi.retrieve(node.node_id, retrieveBody(pickedStudies, pickedSeries, method));
+      const studyOfSeries = new Map<string, string>();
+      for (const [studyUid, list] of Object.entries(series)) if (Array.isArray(list)) for (const x of list) studyOfSeries.set(x.seriesUid, studyUid);
+      let j = await dimseApi.retrieve(node.node_id, retrieveBody(pickedStudies, pickedSeries, method, studyOfSeries));
       setJob(j);
       while (j.status !== 'done' && j.status !== 'failed') {
         await new Promise((r) => setTimeout(r, POLL_MS));

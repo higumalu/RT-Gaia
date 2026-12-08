@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -42,7 +42,7 @@ class SeriesRow(Base):
     study_uid: Mapped[str] = mapped_column(String(128), ForeignKey("study.study_uid", ondelete="CASCADE"), index=True)
     patient_id: Mapped[str] = mapped_column(String(64), index=True)
     modality: Mapped[str] = mapped_column(String(16), index=True)
-    kind: Mapped[str] = mapped_column(String(16))  # image | rtstruct | rtplan | rtdose | reg | other
+    kind: Mapped[str] = mapped_column(String(16))  # image | rtstruct | rtplan | rtdose | reg | rtrecord | other
     frame_of_reference_uid: Mapped[str] = mapped_column(String(128), default="", index=True)
     series_date: Mapped[str] = mapped_column(String(8), default="")
     series_time: Mapped[str] = mapped_column(String(16), default="")
@@ -76,9 +76,9 @@ class SeriesRefRow(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     from_series_uid: Mapped[str] = mapped_column(String(128), index=True)
     to_series_uid: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-    kind: Mapped[str] = mapped_column(
-        String(32)
-    )  # rtstruct->image | plan->rtstruct | plan->image | dose->plan | dose->image | reg->fixed | reg->moving
+    # rtstruct->image | plan->rtstruct | plan->image | dose->plan | dose->image | reg->fixed | reg->moving |
+    # record->plan
+    kind: Mapped[str] = mapped_column(String(32))
     resolved: Mapped[bool] = mapped_column(Boolean, default=True)
     to_frame_of_reference_uid: Mapped[str] = mapped_column(String(128), default="")
 
@@ -170,6 +170,10 @@ class StructureRow(Base):
     tg263_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     interpreted_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
     """migration 0017：RTROIInterpretedType。"""
+    density_override: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    """migration 0027：密度覆寫（ROI 物理性質）。"""
+    # agent 畫的（migration 0028）：哪一次執行、哪個設定檔；人改過之後 `human_edited`
+    agent: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(16))
     default_visible: Mapped[bool] = mapped_column(Boolean, default=True)
     temporal_group_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -414,3 +418,81 @@ class ExportRecordRow(Base):
     counts: Mapped[dict[str, int]] = mapped_column(JSONB, default=dict)
     resend_spec: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     __table_args__ = (Index("ix_export_record_patient_ids", "patient_ids", postgresql_using="gin"),)
+
+
+class PlanningItemRow(Base):
+    """逆向計畫的病例資料（條件組、情境），migration 0026；不掛 rt_case 的外鍵（病例列可能還沒寫）。"""
+
+    __tablename__ = "planning_item"
+    item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    owner: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[str] = mapped_column(String(32))
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class AgentTokenRow(Base):
+    """agent 的委派金鑰（migration 0028）：只存雜湊；`run` 類在執行結束時撤銷。"""
+
+    __tablename__ = "agent_token"
+    token_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    owner_user_id: Mapped[str] = mapped_column(String(64), index=True)
+    owner_username: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(128), default="")
+    kind: Mapped[str] = mapped_column(String(16))
+    role_cap: Mapped[str] = mapped_column(String(16))
+    read_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    run_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    profile_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[str] = mapped_column(String(32))
+    revoked_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_used_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class AgentRunRow(Base):
+    """一次 agent 執行（migration 0028）：給概述圈 ROI、或對話。"""
+
+    __tablename__ = "agent_run"
+    run_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(64), index=True)
+    case_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    study_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    profile_id: Mapped[str] = mapped_column(String(64))
+    profile_name: Mapped[str] = mapped_column(String(128), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    mode: Mapped[str] = mapped_column(String(16))
+    runner: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(16))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    label: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    created_at: Mapped[str] = mapped_column(String(32), index=True)
+    updated_at: Mapped[str] = mapped_column(String(32))
+    ended_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    calls: Mapped[int] = mapped_column(Integer, default=0)
+    token_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stats: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    plan: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    report: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AgentStepRow(Base):
+    """執行的一步（migration 0028）：模型看到的圖（JPEG／PNG）、回答、動作、結果。"""
+
+    __tablename__ = "agent_step"
+    run_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("agent_run.run_id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    image_type: Mapped[str | None] = mapped_column(String(32), nullable=True)

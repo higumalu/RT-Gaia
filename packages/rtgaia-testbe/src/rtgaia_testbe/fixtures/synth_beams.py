@@ -106,6 +106,16 @@ def _dose_grid() -> tuple[tuple[int, int, int], float, tuple[float, float, float
     return (ni, nj, nk), sp, origin
 
 
+def sobp_counts(peak: float, radius_mm: float, edge_mm: float = 3.0) -> np.ndarray:
+    """質子 TPS 劑量的佔位：等中心半徑 `radius_mm` 的平頂球、邊緣 logistic 跌落（`edge_mm`）。"""
+    (ni, nj, nk), sp, origin = _dose_grid()
+    kk, jj, ii = np.meshgrid(np.arange(nk), np.arange(nj), np.arange(ni), indexing="ij")
+    r = np.sqrt((origin[0] + ii * sp - ISO[0]) ** 2 + (origin[1] + jj * sp - ISO[1]) ** 2
+                + (origin[2] + kk * sp - ISO[2]) ** 2)  # fmt: skip
+    gy = peak / (1.0 + np.exp((r - radius_mm) / edge_mm))
+    return np.round(gy / DOSE_SCALE).astype(np.uint32)
+
+
 def beam_counts(peak: float, shift: tuple[float, float, float]) -> np.ndarray:
     """一個射束劑量存的整數 `(k, j, i)`（uint32）。"""
     (ni, nj, nk), sp, origin = _dose_grid()
@@ -128,6 +138,8 @@ def _dose(
     counts: np.ndarray,
     beam: int | None,
     number: int,
+    plan_sop_class: str = RTPLAN_SOP,
+    dose_type: str = "PHYSICAL",
 ) -> str:
     series_uid = uid("dose", case.case_id, key)
     ds = _base(
@@ -148,14 +160,14 @@ def _dose(
     ds.NumberOfFrames = nk
     ds.FrameIncrementPointer = 0x3004000C
     ds.DoseUnits = "GY"
-    ds.DoseType = "PHYSICAL"
+    ds.DoseType = dose_type
     ds.DoseSummationType = summation
     _pixel_module(ds, nj, ni)
     ds.BitsAllocated, ds.BitsStored, ds.HighBit = 32, 32, 31
     ds.DoseGridScaling = f"{DOSE_SCALE:.10g}"
     ds.PixelData = counts.astype(np.uint32).tobytes()
     rp = Dataset()
-    rp.ReferencedSOPClassUID = RTPLAN_SOP
+    rp.ReferencedSOPClassUID = plan_sop_class
     rp.ReferencedSOPInstanceUID = plan_sop
     if beam is not None:
         rfg = Dataset()
