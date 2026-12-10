@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use RT-Gaia in your research, please cite it as below."
+title: "RT-Gaia"
+abstract: >-
+  Open-source web platform for radiotherapy research: DICOM-RT viewing,
+  contouring, DVH, GPU Monte Carlo dose calculation, IMRT/VMAT inverse
+  planning, image registration and AI agents on local language models.
+  Research software, not a medical device.
+type: software
+authors:
+  - alias: "HigumaLu"
+repository-code: "https://github.com/higumalu/RT-Gaia"
+license: MIT
+version: "0.2.0"
+date-released: "2026-12-08"
+keywords:
+  - radiotherapy
+  - radiation oncology
+  - medical physics
+  - DICOM-RT
+  - dose calculation
+  - Monte Carlo
+  - treatment planning
+  - contouring

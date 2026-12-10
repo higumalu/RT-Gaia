@@ -25,9 +25,12 @@
 > change.
 
 <p align="center">
-  <a href="docs/assets/demo/rt-gaia-demo.mp4"><img src="docs/assets/demo/demo-preview.gif" alt="RT-Gaia in action: threshold-brush contouring, dose-volume histograms, 4D CT playback, beam's-eye view of a VMAT plan, 3D volume rendering, AI auto-contouring, a Monte Carlo recalculation with gamma against the TPS dose, and an agent running on a local model that contours a lung case and plans it (public demo data)" width="960" /></a><br/>
-  <a href="docs/assets/demo/rt-gaia-demo.mp4"><strong>▶ Watch the 5-minute demo</strong></a> (MP4, English captions)
+  <a href="docs/assets/demo/rt-gaia-demo.mp4"><img src="docs/assets/demo/demo-preview.gif" alt="RT-Gaia in action: threshold-brush contouring, dose-volume histograms, 4D CT playback, beam's-eye view of a VMAT plan, 3D volume rendering, AI auto-contouring, a Monte Carlo recalculation with gamma against the TPS dose, and an agent running on a local model that contours a lung case and plans it (public demo data)" width="960" /></a>
 </p>
+
+https://github.com/user-attachments/assets/3a6b670b-d590-4de9-9594-ce18e0bc7b89
+
+<p align="center"><strong>▶ The 5-minute demo</strong> (English captions)</p>
 
 ## What it does
 
@@ -86,7 +89,7 @@ for what is in the current version.
 
 ## Demo
 
-The [demo video](docs/assets/demo/rt-gaia-demo.mp4) (5 minutes, MP4, English captions) walks through the
+The [demo video](https://github.com/user-attachments/assets/3a6b670b-d590-4de9-9594-ce18e0bc7b89) (5 minutes, MP4, English captions) walks through the
 library, the viewer, contouring, dose and DVH, PET/CT, 4D, plan review, 3D, AI auto-contouring through a
 plugin, review and export, the phone layout, an independent Monte Carlo recalculation compared with the TPS
 dose, and an agent on a local model (Inkling 2 Mini on llama.cpp) that contours a lung case with the
@@ -237,7 +240,7 @@ Agent（以語言模型操作介面：自動圈選、推得結構、處方與最
 > **研究用途軟體，不是醫療器材**，未經任何主管機關核准，不得用於臨床決策。測試與展示只能使用去識別化資料。
 > 目前為前發布版本，介面與資料格式仍可能變動。
 
-Demo 影片：[5 分鐘總覽](docs/assets/demo/rt-gaia-demo.mp4)（英文介面、英文字幕，使用 CC BY 公開資料；含劑量驗算與本機模型的 Agent）。
+Demo 影片：[5 分鐘總覽](https://github.com/user-attachments/assets/3a6b670b-d590-4de9-9594-ce18e0bc7b89)（英文介面、英文字幕，使用 CC BY 公開資料；含劑量驗算與本機模型的 Agent）。
 
 文件以英文撰寫：[使用者手冊](docs/user-guide.md)、[管理員手冊](docs/administration.md)、
 [DICOM Conformance Statement](docs/dicom-conformance.md)、[架構](docs/architecture.md)、[Plugin 開發](docs/plugins.md)。
